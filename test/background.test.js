@@ -169,7 +169,16 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
         ...ctx.__t,
         followListener: beforeRequestListeners[1],
         interceptListener: beforeRequestListeners[0],
-        onCompleted: (details) => onCompletedBox.fn(details),
+        // A tab whose URL a test never set shows the page that just loaded,
+        // finished, as a real tab does by then; waitForPage would
+        // otherwise wait on fake timers no test advances.
+        onCompleted: (details) => {
+            if (tabState.url === undefined) {
+                tabState.url = details.url;
+                tabState.status = "complete";
+            }
+            return onCompletedBox.fn(details);
+        },
         onErrorOccurred: (details) => onErrorBox.fn(details),
         onResponseStarted: (details) => onResponseStartedBox.fn(details),
         sendMessage: (message) => onMessageBox.fn(message),
@@ -345,9 +354,9 @@ test("X's own locale-prefixed policy pages stay on X", () => {
     assert.equal(bg.isRedirectablePath("/en/with_replies"), true);
 });
 
-test("PERMITTED_ORIGINS is exactly the manifest's twelve instance origins", () => {
+test("PERMITTED_ORIGINS is exactly the manifest's sixteen instance origins", () => {
     const origins = [...bg.PERMITTED_ORIGINS].sort();
-    assert.equal(origins.length, 12);
+    assert.equal(origins.length, 16);
     assert.ok(!origins.includes("https://status.d420.de"));
     for (const seed of bg.SEED_INSTANCES) {
         assert.ok(bg.PERMITTED_ORIGINS.has(seed), `${seed} must be permitted`);
@@ -1684,4 +1693,119 @@ test("a puzzle on the instance the user chose to keep is left for them to solve"
     await flushSwitch();
 
     assert.deepEqual(bg2.getTabUpdateCalls(), [], "the user picked this instance, so its puzzle is theirs to solve");
+});
+
+test("the page check waits until the tab shows the instance before reading it", async () => {
+    let tabUrl = "https://example.com/previous";
+    const bg2 = load(undefined, undefined, undefined, {
+        now: 0,
+        tabsGet: async () => ({ url: tabUrl, status: tabUrl.startsWith(origin) ? "complete" : "loading" }),
+        // Anubis on the new page; the old document reads as no failure.
+        executeScript: async () => [tabUrl.startsWith(origin) ? "challenge" : false]
+    });
+    const tabId = 9508;
+    const origin = bg2.getRanked()[0];
+
+    bg2.getActiveRedirects().set(tabId, activeRecord(origin));
+    const done = bg2.onCompleted({ type: "main_frame", tabId, url: origin + "/jack", requestId: undefined, statusCode: 429, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+    await bg2.advance(250);
+    tabUrl = origin + "/jack";
+    await flushSwitch();
+    await bg2.advance(250);
+    await done;
+    await flushSwitch();
+
+    assert.deepEqual(bg2.getTabUpdateCalls(), [], "the bot check is waited out, not read off the previous page as a refusal");
+});
+
+test("a tab that never shows the instance is not switched after the wait, only the instance is demoted", async () => {
+    const bg2 = load(undefined, undefined, undefined, {
+        now: 0,
+        tabsGet: async () => ({ url: "https://example.com/previous", status: "loading" })
+    });
+    const tabId = 9509;
+    const origin = bg2.getRanked()[0];
+
+    bg2.getActiveRedirects().set(tabId, activeRecord(origin));
+    const done = bg2.onCompleted({ type: "main_frame", tabId, url: origin + "/jack", requestId: undefined, statusCode: 429, responseHeaders: HTML_HEADERS });
+    for (let i = 0; i < 20; i++) {
+        await flushSwitch();
+    await bg2.advance(250);
+    }
+    await done;
+    await flushSwitch();
+
+    assert.deepEqual(bg2.getTabUpdateCalls(), [], "the user may have left; the tab is not sent back to Nitter");
+    assert.equal(bg2.locallyBroken(origin, 0), true, "the 429 still demotes the instance");
+});
+
+test("the page check also waits for the load to finish when the URL changed first", async () => {
+    let status = "loading";
+    const bg2 = load(undefined, undefined, undefined, {
+        now: 0,
+        tabsGet: async () => ({ url: origin + "/search", status }),
+        // Until the load finishes, the old page (a working one) is still showing.
+        executeScript: async () => [status === "complete" ? "unsupported" : false]
+    });
+    const tabId = 9510;
+    const origin = bg2.getRanked()[0];
+
+    bg2.getActiveRedirects().set(tabId, activeRecord(origin));
+    const done = bg2.onCompleted({ type: "main_frame", tabId, url: origin + "/search", requestId: undefined, statusCode: 200, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+    await bg2.advance(250);
+    status = "complete";
+    await flushSwitch();
+    await bg2.advance(250);
+    await done;
+    await flushSwitch();
+
+    assert.equal(bg2.getTabUpdateCalls().length, 1, "the disabled-search page is seen and the search moves on");
+});
+
+test("a page check superseded by a new attempt does not credit the old instance", async () => {
+    const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    const tabId = 9511;
+    const [origin, other] = bg2.getRanked();
+
+    bg2.getActiveRedirects().set(tabId, activeRecord(origin));
+    bg2.getLocalHealth()[origin] = { state: "BROKEN", kind: "busy", at: 0, strikes: 1 };
+    bg2.setTab(origin + "/jack", "loading");
+    const done = bg2.onCompleted({ type: "main_frame", tabId, url: origin + "/jack", requestId: undefined, statusCode: 200, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+    // The user clicks elsewhere during the wait; a new attempt takes the tab.
+    bg2.getActiveRedirects().set(tabId, activeRecord(other));
+    bg2.setTab(other + "/jack", "complete");
+    for (let i = 0; i < 20; i++) {
+        await flushSwitch();
+        await bg2.advance(250);
+    }
+    await done;
+
+    assert.equal(bg2.locallyBroken(origin, 0), true, "the old instance keeps its demotion");
+});
+
+test("a previous page on the same instance is not mistaken for the new one", async () => {
+    let tab = { url: undefined, status: "complete" };
+    const bg2 = load(undefined, undefined, undefined, {
+        now: 0,
+        tabsGet: async () => tab,
+        executeScript: async () => [tab.url.endsWith("/next") ? "unsupported" : false]
+    });
+    const tabId = 9512;
+    const origin = bg2.getRanked()[0];
+    tab = { url: origin + "/previous", status: "complete" };
+
+    bg2.getActiveRedirects().set(tabId, activeRecord(origin));
+    const done = bg2.onCompleted({ type: "main_frame", tabId, url: origin + "/next", requestId: undefined, statusCode: 200, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+    await bg2.advance(250);
+    tab = { url: origin + "/next", status: "complete" };
+    await flushSwitch();
+    await bg2.advance(250);
+    await done;
+    await flushSwitch();
+
+    assert.equal(bg2.getTabUpdateCalls().length, 1, "the new page is the one checked");
 });

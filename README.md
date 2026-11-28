@@ -73,7 +73,6 @@ The extension can use any instance currently reported healthy by the [health ser
 * `nitter.jaydenha.uk`
 * `nitter.netbub.com`
 * `shitter.thepixora.com`
-* `nitter.xitter.cc`
 * `nitter.mie.foundation`
 * `nitter.r4fo.com`
 
@@ -81,8 +80,9 @@ The extension can use any instance currently reported healthy by the [health ser
 
 The seed list plus:
 
-* `nitter.kareem.one` and `nitter.click`. These were dropped from the seed list but stay permitted, so the health service can bring them back without a release when they recover.
-* `nitter.tiekoetter.com`, `nitter.catsarch.com`, `nitter.privacyredirect.com` and `ruf.st`. These are never seeded and are used only while the health service reports them healthy. `nitter.tiekoetter.com` has search disabled by its operator, so searches that land there move on to another instance. `ruf.st` is the new address of `nitter.mizuki.st` and is not listed by the health service yet.
+* `nitter.kareem.one`, `nitter.click` and `nitter.xitter.cc`. These were dropped from the seed list but stay permitted, so the health service can bring them back without a release when they recover.
+* `nitter.tiekoetter.com`, `nitter.catsarch.com`, `nitter.privacyredirect.com` and `ruf.st`. These are never seeded and are used only while the health service reports them healthy. `nitter.tiekoetter.com` has search disabled by its operator, so searches that land there move on to another instance. It now redirects to `nitter.tiekoetter.is`, which is permitted for that reason. `ruf.st` is the new address of `nitter.mizuki.st` and is not listed by the health service yet.
+* `nohup.cz`, `nitter.ip6arpa.uk` and `nitter.femboy.delivery`. Also never seeded and used only while the health service reports them healthy.
 
 The health service can activate or deprioritise these domains between releases, but cannot introduce new domains. Hosts outside the manifest are discarded and re-checked at use time. Seed instances are never completely removed; unhealthy ones are simply pushed down the ranking.
 

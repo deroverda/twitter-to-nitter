@@ -53,7 +53,9 @@ const STATUS_API = "https://status.d420.de/api/v1/instances";
 // nitter.mie.foundation and nitter.r4fo.com were added as seeds on 2026-11-06
 // after serving profiles, search and tweets in a real browser.
 // nitter.tiekoetter.com (search disabled by its operator) is permitted only,
-// so the service can activate it while it reports it healthy.
+// so the service can activate it while it reports it healthy. As of 2026-11-28
+// it redirects every path to nitter.tiekoetter.is, which is permitted too
+// so the tab stays tracked after that redirect.
 //
 // On 2026-11-18 three domains left the manifest: nitter.mizuki.st now answers
 // every path with a 301 to ruf.st (same operator), nitter.meowing.monster
@@ -63,11 +65,16 @@ const STATUS_API = "https://status.d420.de/api/v1/instances";
 // nitter.privacyredirect.com were added as permitted only after profile,
 // search and tweet pages loaded in a real browser; the service doesn't list
 // ruf.st yet, so it stays inactive until it does.
+//
+// On 2026-11-28 nitter.xitter.cc left the floor (an error page for search and
+// tweets, and absent from the service); it stays permitted. nohup.cz,
+// nitter.ip6arpa.uk and nitter.femboy.delivery were added as permitted only:
+// the service reported all three healthy, the first two served real pages in a
+// real browser, and the third showed a "Quick check" puzzle like jaydenha.uk's.
 const SEED_INSTANCES = [
   "https://nitter.jaydenha.uk",
   "https://nitter.netbub.com",
   "https://shitter.thepixora.com",
-  "https://nitter.xitter.cc",
   "https://nitter.mie.foundation",
   "https://nitter.r4fo.com",
 ];
@@ -1672,6 +1679,51 @@ async function pageShowsFailure(tabId) {
   }
 }
 
+// onCompleted can fire before the tab shows the new document, and the page
+// check then reads whatever was there before (seen live: an Anubis check on
+// nitter.catsarch.com judged a working page, a Gandalf check passed as Nitter).
+// The tab's URL is only visible once it is on a permitted origin, and it can
+// change before the new document replaces the old one (seen live: a redirect
+// to nitter.tiekoetter.is was checked against the previous page), so wait for
+// this page (path included, since the previous page may be on the same
+// instance) and a finished load. Gives up after COMMIT_WAIT_TRIES and checks
+// anyway. Returns whether the tab was on this origin at the end, so a caller
+// can avoid switching a tab the user has since taken elsewhere.
+const COMMIT_WAIT_MS = 250;
+const COMMIT_WAIT_TRIES = 20;
+
+async function waitForPage(tabId, origin, pageUrl) {
+  const wanted = new URL(pageUrl);
+  let onOrigin = false;
+
+  for (let i = 0; i < COMMIT_WAIT_TRIES; i++) {
+    let tab;
+
+    try {
+      tab = await browser.tabs.get(tabId);
+    } catch {
+      return false;
+    }
+
+    onOrigin = Boolean(tab.url) && originOf(tab.url) === origin;
+
+    if (onOrigin && tab.status === "complete") {
+      const seen = new URL(tab.url);
+
+      if (
+        seen.pathname === wanted.pathname &&
+        seen.search === wanted.search
+      ) {
+        return true;
+      }
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, COMMIT_WAIT_MS));
+  }
+
+  return onOrigin;
+}
+
 // Acts on check-page.js's verdict for the page an attempt loaded. graceOver
 // marks the second look at a page that first came back "unknown".
 async function actOnVerdict(details, origin, failure, graceOver) {
@@ -1690,12 +1742,15 @@ async function actOnVerdict(details, origin, failure, graceOver) {
   // alone -- but demote the instance briefly so the *next* fresh redirect
   // prefers one that isn't challenging this user. Solving it loads a real
   // page, whose recordLocal(OK) clears the demotion again straight away.
+  //
+  // The verdict is only about this instance while the attempt is still the
+  // tab's current one: page checks wait up to COMMIT_WAIT_TRIES, and a click
+  // or a closed tab in that time means the check read some other page.
   if (failure === "challenge") {
-    recordLocal(origin, "BROKEN", "busy");
-
     const record = activeRedirects.get(tabId);
 
     if (sameAttempt(record, origin, requestId)) {
+      recordLocal(origin, "BROKEN", "busy");
       parkedRedirects.set(tabId, {
         origin,
         tried: record.tried,
@@ -1709,9 +1764,8 @@ async function actOnVerdict(details, origin, failure, graceOver) {
   }
 
   if (!failure) {
-    recordLocal(origin, "OK");
-
     if (sameAttempt(activeRedirects.get(tabId), origin, requestId)) {
+      recordLocal(origin, "OK");
       activeRedirects.delete(tabId);
     }
 
@@ -1852,6 +1906,7 @@ browser.webRequest.onCompleted.addListener(
     }
 
     if (isCurrent && isHTMLResponse(details.responseHeaders)) {
+      const onOrigin = await waitForPage(details.tabId, origin, details.url);
       const failure = await pageShowsFailure(details.tabId);
 
       if (pageCheckFirst && failure !== "challenge" && failure !== "puzzle") {
@@ -1860,6 +1915,12 @@ browser.webRequest.onCompleted.addListener(
           "BROKEN",
           details.statusCode === 429 ? "busy" : "server",
         );
+
+        // This switch skips the committed check, so make sure the user hasn't
+        // left the instance while the page check waited.
+        if (!onOrigin) {
+          return;
+        }
 
         const freshRecord = activeRedirects.get(details.tabId);
 

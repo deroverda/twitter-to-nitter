@@ -1,9 +1,11 @@
 {
   "manifest_version": 2,
   "name": "Twitter/X to Nitter",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "Redirect Twitter/X pages to a working Nitter frontend.",
   "icons": {
+    "32": "icon-32.png",
+    "64": "icon-64.png",
     "128": "icon.png"
   },
   "permissions": [
@@ -27,9 +29,13 @@
     "https://nitter.mie.foundation/*",
     "https://nitter.r4fo.com/*",
     "https://nitter.tiekoetter.com/*",
+    "https://nitter.tiekoetter.is/*",
     "https://nitter.catsarch.com/*",
     "https://nitter.privacyredirect.com/*",
     "https://ruf.st/*",
+    "https://nohup.cz/*",
+    "https://nitter.ip6arpa.uk/*",
+    "https://nitter.femboy.delivery/*",
     "https://status.d420.de/api/*"
   ],
   "background": {
@@ -39,7 +45,11 @@
   },
   "browser_action": {
     "default_popup": "popup.html",
-    "default_icon": "icon.png",
+    "default_icon": {
+      "32": "icon-32.png",
+      "64": "icon-64.png",
+      "128": "icon.png"
+    },
     "default_title": "Twitter/X to Nitter"
   },
   "browser_specific_settings": {
