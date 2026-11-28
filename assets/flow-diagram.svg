@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 650" role="img" aria-label="Flowchart: you click an X link; the extension opens it on a Nitter instance instead. If the page works you read it on Nitter. On a bot check it stays until the check is solved, then checks the page again. If the page does not work and another instance can be tried within 45 seconds, it opens the next one; otherwise it shows an error page, never X." font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 650" role="img" aria-label="Flowchart: you click an X link; the extension opens it on a Nitter instance instead. If the page works you read it on Nitter. On a bot check that solves itself it stays until the check is solved, then checks the page again; a click puzzle counts as a page that does not work. If the page does not work and another instance can be tried within 45 seconds, it opens the next one; otherwise it shows an error page, never X." font-family="Helvetica, Arial, sans-serif">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#57606a"/>
@@ -49,6 +49,7 @@
   <!-- C to F: no -->
   <polyline points="530,260 640,260 640,328" fill="none" stroke="#57606a" stroke-width="2" marker-end="url(#arrow)"/>
   <text x="585" y="250" text-anchor="middle" fill="#1a1a1a" font-size="16" font-weight="bold">No</text>
+  <text x="585" y="282" text-anchor="middle" fill="#1a1a1a" font-size="14">or click puzzle</text>
 
   <!-- F: another instance -->
   <polygon points="640,330 770,400 640,470 510,400" fill="#b8860b"/>

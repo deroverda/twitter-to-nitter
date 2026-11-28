@@ -30,7 +30,7 @@ Install from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/twitter-
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/flow-diagram-dark.svg">
-    <img src="assets/flow-diagram.svg" width="600" alt="Flowchart: you click an X link and the extension opens it on a Nitter instance instead. If the page works, you read it on Nitter. On a bot check it stays until the check is solved, then checks the page again. If the page does not work and another instance can be tried within 45 seconds, it opens the next one; otherwise it shows an error page, never X.">
+    <img src="assets/flow-diagram.svg" width="600" alt="Flowchart: you click an X link and the extension opens it on a Nitter instance instead. If the page works, you read it on Nitter. On a bot check that solves itself it stays until the check is solved, then checks the page again; a click puzzle counts as a page that does not work. If the page does not work and another instance can be tried within 45 seconds, it opens the next one; otherwise it shows an error page, never X.">
   </picture>
 </p>
 
@@ -38,7 +38,7 @@ When you open an X/Twitter link:
 
 1. The request is intercepted and redirected to Nitter **before it is sent**. Nothing is fetched or checked first.
 2. The instance is selected from a locally cached ranking, refreshed in the background.
-3. If the instance is rate limited, blocked, or unreachable, the extension falls back to the next candidate.
+3. If the instance is rate limited, blocked, unreachable, or shows an error page, the extension falls back to the next candidate.
 
 **Preferred instance:** Click the toolbar icon while on a Nitter page to prefer that instance for future fresh redirects. This is useful because per-instance settings and capabilities such as RSS and NSFW support do not follow automatic switches, and the health ranking cannot know your preferences. If the preferred instance fails, normal fallback still applies, and the preference remains set for when it recovers.
 
@@ -47,22 +47,15 @@ When you open an X/Twitter link:
 The candidate list combines two independent sources:
 
 * **Fleet health:** The [Nitter Instance Health](https://status.d420.de/) service is polled about every 15 minutes and cached locally - see [Instances](#instances) for which domains it can activate and how the seed list works.
-* **Your results:** Actual navigation outcomes are specific to your network and take priority over the service's view. The extension sends **no probe traffic** to Nitter instances.
+* **Your results:** Actual navigation outcomes are specific to your network and take priority over the service's view. They stay in your browser, and the extension sends **no probe traffic** to Nitter instances.
 
-The extension also:
+It also:
 
-* Preserves the original path and query string, minus X's share-tracking parameters (`s`, `t`, `ref_src`, `ref_url`). Nitter ignores them, so forwarding them would only pass X's tracking token to the instance operator.
-* Redirects canonical status URLs including `/i/status/<id>` and `/i/web/status/<id>`.
-* Leaves X-only surfaces such as `/home`, `/notifications`, `/messages`, `/settings`, `/explore`, `/compose`, `/intent`, `/share`, `/login`, `/logout`, `/account`, `/tos`, `/privacy`, and the rest of `/i/*` on X. When you are logged out, X itself sends `/home` on to `x.com/`, and that front page is redirected to Nitter like any other.
-* Treats a 404 as a valid Nitter response.
-* Remembers instances that failed for you and temporarily demotes them, for longer the worse the failure was and the more often it repeats. A rate limit clears in minutes; a host that stops resolving is held down far longer.
-* Pauses redirecting in a tab for 10 seconds after seven X links open in it within 10 seconds. This guards against redirect loops, but fast normal clicking in one tab can trigger it too.
-* Detects failures regardless of how you reached Nitter: the extension's redirect, search result, bookmark, typed URL, or link clicked while already browsing Nitter.
-* Detects HTTP 200 pages that are actually instance failures, including custom operator shutdown pages, rate-limit pages, exhausted auth tokens, and known Nitter instance-error panels. A normal "not found" page is not treated as a failure.
-* Moves on to another instance when the page says the feature is disabled on that instance, such as search. The instance is not marked as failing, since its other pages still work.
-* Never navigates away from a Cloudflare, Anubis, go-away, or Gandalf verification page, so you can finish solving it (Anubis, go-away and Gandalf usually solve themselves without any input from you). The instance is briefly deprioritised so the next fresh redirect prefers one that is not challenging you; completing the challenge clears that immediately. Once it passes, fallback carries on from where it stopped and does not retry instances that already failed.
-* Moves on from a bot check that only a click can pass, such as a picture puzzle, when another instance is left to try. If none is, or it is the instance you chose to keep with the toolbar button, it stays so you can solve it.
-* Gives a page that does not look like Nitter 5 seconds before falling back, so a verification page the extension does not recognise yet can still finish on its own.
+* Keeps the original path and query string, minus X's share-tracking parameters (`s`, `t`, `ref_src`, `ref_url`), which would only pass X's tracking token to the instance operator.
+* Leaves X-only pages such as `/home`, `/notifications`, `/messages`, `/settings` and `/login` on X.
+* Remembers instances that failed for you and avoids them for a while, longer the worse the failure was and the more often it repeats.
+* Waits on bot checks that solve themselves (Cloudflare, Anubis, go-away, Gandalf). A check that needs a click, such as a picture puzzle, is skipped for another instance, unless none is left or it is the instance you chose to keep. A page it does not recognise gets 5 seconds before fallback.
+* Moves on when the instance has a feature disabled, such as search, without marking the instance as failing.
 
 ## Instances
 
@@ -81,10 +74,9 @@ The extension can use any instance currently reported healthy by the [health ser
 The seed list plus:
 
 * `nitter.kareem.one`, `nitter.click` and `nitter.xitter.cc`. These were dropped from the seed list but stay permitted, so the health service can bring them back without a release when they recover.
-* `nitter.tiekoetter.com`, `nitter.catsarch.com`, `nitter.privacyredirect.com` and `ruf.st`. These are never seeded and are used only while the health service reports them healthy. `nitter.tiekoetter.com` has search disabled by its operator, so searches that land there move on to another instance. It now redirects to `nitter.tiekoetter.is`, which is permitted for that reason. `ruf.st` is the new address of `nitter.mizuki.st` and is not listed by the health service yet.
-* `nohup.cz`, `nitter.ip6arpa.uk` and `nitter.femboy.delivery`. Also never seeded and used only while the health service reports them healthy.
+* `nitter.tiekoetter.com` and `nitter.tiekoetter.is` (where it redirects), `nitter.catsarch.com`, `nitter.privacyredirect.com`, `ruf.st` (the new address of `nitter.mizuki.st`), `nohup.cz`, `nitter.ip6arpa.uk` and `nitter.femboy.delivery`. These are never seeded and are used only while the health service reports them healthy.
 
-The health service can activate or deprioritise these domains between releases, but cannot introduce new domains. Hosts outside the manifest are discarded and re-checked at use time. Seed instances are never completely removed; unhealthy ones are simply pushed down the ranking.
+The health service can activate or deprioritise these domains between releases, but cannot introduce new domains. Seed instances are never completely removed; unhealthy ones are simply pushed down the ranking.
 
 `lightbrd.com` is permanently excluded because it does not proxy images/video/GIFs and loads Microsoft Clarity analytics, according to [zedeus/nitter#1209](https://github.com/zedeus/nitter/issues/1209).
 
@@ -114,9 +106,7 @@ The X permission is necessary because blocking a request requires host permissio
 * **One Nitter instance receives each request at a time.** A failed instance may be followed sequentially by another permitted instance during the same navigation, never simultaneously and never outside the permitted superset.
 * **Operators see your IP address.** Each Nitter instance you land on is run by an independent operator who can see your IP address and which pages you open, as with any website. The [health service](https://status.d420.de/about) is also run by an operator its site does not name, and it can see your IP address and when you are online. The extension cannot hide either from them.
 * **The health service receives no browsing data.** The extension requests one fixed, parameter-free URL without cookies about every 15 minutes, identically for every user. It is never contacted as part of navigation.
-* **No Nitter probing.** Instance-specific health comes only from pages the user actually loads.
 * **Page checks stay in your browser.** For a navigation the extension is tracking, a small script reads the page's markup and text to tell a Nitter page from a verification page, an error page, or something else. That includes searching the text for known failure phrases such as "rate limit". The page is not stored or sent anywhere; only a temporary result for that navigation is kept.
-* Instance health and rankings remain local to the browser.
 
 ### Media privacy
 
@@ -125,9 +115,8 @@ Many Nitter instances do not proxy media. On those instances, images and video l
 ## Known limitations
 
 * Nitter's **Open in X** link is intercepted too. Use a private window or disable the extension to deliberately open X.
-* Non-proxying Nitter instances load media from Twitter's CDN.
 * Pressing **Back** after a fallback can trigger the same fallback again because the browser reloads the page the extension switched away from.
-* A Cloudflare, Anubis, go-away, or Gandalf challenge that never resolves is a dead end for that navigation, for example Anubis with JavaScript blocked. The extension will not redirect away from one, because it cannot tell someone part-way through solving it from a challenge that is stuck. Opening the X link again picks a different instance, since the challenging one is briefly deprioritised. Challenges from other providers are detected only as "this did not render as Nitter": if they do not finish within 5 seconds, the extension falls back to the next instance instead of waiting for you to solve them.
+* A bot check that never finishes, for example Anubis with JavaScript blocked, is a dead end for that navigation. Opening the X link again picks a different instance.
 * If an instance redirects to a domain outside the permitted superset, the extension stops tracking that tab, so fallback cannot help if that page fails.
 * Failure phrases such as `"rate limit"`, `"no auth tokens"`, and `"too many requests"` are recognised only in English. Structural checks can still detect pages that do not resemble Nitter.
 
@@ -149,35 +138,10 @@ Temporary installations are removed when Firefox restarts.
 
 A fork needs its own add-on ID: change `browser_specific_settings.gecko.id` in `manifest.json` before signing, since the current ID belongs to the AMO listing.
 
-Adding a new domain requires:
+A new domain needs its host permission in `manifest.json`, a version bump, and a signed release. Add it to `SEED_INSTANCES` in `background.js` as well only if it should be tried before the health service has reported on it. Domains already in `manifest.json` become active or inactive without a release.
 
-1. Add it to `SEED_INSTANCES` in `background.js`.
-2. Add its host permission to `manifest.json`.
-3. Bump the version.
-4. Sign and distribute a new `.xpi`.
+### Files
 
-Domains already in the permitted superset require no release to become active or inactive.
-
-### Files in the extension
-
-The extension ships only:
-
-* `manifest.json`
-* `background.js`
-* `check-page.js`
-* `terminal-failure.html`
-* `terminal-failure.js`
-* `popup.html`
-* `popup.js`
-* `icon.png`
-* `LICENSE`
-
-There is no build step, framework, or bundled dependency.
-
-`check-page.js` is a separate file because some pages' CSP blocks inline script injection. It runs only on actively tracked navigations.
-
-`terminal-failure.html/js` is a packaged extension page shown when no instance works for a navigation; Firefox's `tabs.update()` rejects `data:` URLs.
-
-`popup.html/js` provides the toolbar popup for selecting a preferred instance.
+There is no build step, framework, or bundled dependency. `web-ext-config.cjs` lists what stays out of the package.
 
 The repository also contains a `test/` harness run with `node --test` (`npm test`). It has one dev-only dependency, `linkedom`, for parsing HTML fixtures. Tests are not part of the extension and are excluded from the `.xpi`.
