@@ -38,15 +38,10 @@ const STATUS_API = "https://status.d420.de/api/v1/instances";
 // (they connect directly to Twitter's CDN) and loads Microsoft Clarity
 // analytics -- a privacy leak this extension exists to avoid.
 //
-// nitter.kareem.one was dropped from the floor on 2026-09-17 after answering
-// 502 on three separate days and disappearing from the status service's
-// tracked set entirely. Its host permission is deliberately kept: seeding a
-// dead instance costs a real fallback hop on a cold start, but leaving it
-// permitted means it returns on its own, with no release, if it recovers and
-// the service starts reporting it healthy again.
-//
-// nitter.click was dropped on 2026-10-06 and stays permitted for the same
-// reason. A dead seed keeps getting picked: an instance with no status entry
+// nitter.click was dropped from the floor on 2026-10-06. Its host permission
+// is deliberately kept: seeding a dead instance costs a real fallback hop on a
+// cold start, but leaving it permitted means it returns on its own, with no
+// release, if it recovers and the service starts reporting it healthy again. A dead seed keeps getting picked: an instance with no status entry
 // ranks as unknown, not unhealthy, and the seed list is the floor whenever the
 // service is unreachable.
 //
@@ -71,10 +66,20 @@ const STATUS_API = "https://status.d420.de/api/v1/instances";
 // nitter.ip6arpa.uk and nitter.femboy.delivery were added as permitted only:
 // the service reported all three healthy, the first two served real pages in a
 // real browser, and the third showed a "Quick check" puzzle like jaydenha.uk's.
+//
+// On 2026-12-11 the status service marked every instance unhealthy while
+// several served real pages in a real browser. nitter.kareem.one and
+// shitter.thepixora.com no longer resolve and left the manifest.
+// nitter.jaydenha.uk left the floor but stays permitted: it answers every
+// first visit with a "Quick check" puzzle (HTTP 403), and seed order is no
+// priority (the ranking spreads users across all seeds), so keeping it seeded
+// sent a share of cold starts through that 403. nitter.catsarch.com, nitter.ip6arpa.uk and ruf.st joined the floor
+// after serving profile pages.
 const SEED_INSTANCES = [
-  "https://nitter.jaydenha.uk",
   "https://nitter.netbub.com",
-  "https://shitter.thepixora.com",
+  "https://nitter.catsarch.com",
+  "https://nitter.ip6arpa.uk",
+  "https://ruf.st",
   "https://nitter.mie.foundation",
   "https://nitter.r4fo.com",
 ];

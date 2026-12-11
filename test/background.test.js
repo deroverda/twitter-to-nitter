@@ -196,8 +196,8 @@ const bg = load();
 const UNKNOWN_GRACE = 5000;
 
 test("originOf accepts permitted origins, rejects everything else", () => {
-    assert.equal(bg.originOf("https://nitter.kareem.one/jack"), "https://nitter.kareem.one");
-    assert.equal(bg.originOf("https://nitter.kareem.one/i/status/20?x=1"), "https://nitter.kareem.one");
+    assert.equal(bg.originOf("https://nitter.xitter.cc/jack"), "https://nitter.xitter.cc");
+    assert.equal(bg.originOf("https://nitter.xitter.cc/i/status/20?x=1"), "https://nitter.xitter.cc");
     assert.equal(bg.originOf("https://evil.example/jack"), null);
     assert.equal(bg.originOf("https://status.d420.de/api/v1/instances"), null);
     assert.equal(bg.originOf("not a url"), null);
@@ -230,14 +230,14 @@ test("isHardFailure covers instance-side failures only", () => {
 test("parseStatus keeps only permitted hosts, rejects junk", () => {
     const parsed = bg.parseStatus({
         hosts: [
-            { domain: "nitter.kareem.one", healthy: true, points: 68, ping_avg: 700 },
+            { domain: "nitter.xitter.cc", healthy: true, points: 68, ping_avg: 700 },
             { domain: "nitter.click", healthy: false, points: 40, ping_avg: 1200, is_bad_host: true },
             { domain: "not.permitted.example", healthy: true, points: 99 }
         ]
     });
-    assert.deepEqual(Object.keys(parsed).sort(), ["nitter.click", "nitter.kareem.one"]);
-    assert.equal(parsed["nitter.kareem.one"].healthy, true);
-    assert.equal(parsed["nitter.kareem.one"].points, 68);
+    assert.deepEqual(Object.keys(parsed).sort(), ["nitter.click", "nitter.xitter.cc"]);
+    assert.equal(parsed["nitter.xitter.cc"].healthy, true);
+    assert.equal(parsed["nitter.xitter.cc"].points, 68);
     assert.equal(parsed["nitter.click"].isBadHost, true);
 
     assert.equal(bg.parseStatus({}), null);
@@ -247,11 +247,11 @@ test("parseStatus keeps only permitted hosts, rejects junk", () => {
 
 test("parseStatus drops non-finite scores, which JSON can carry as 1e999", () => {
     const parsed = bg.parseStatus(JSON.parse(
-        '{"hosts":[{"domain":"nitter.kareem.one","healthy":true,"points":1e999,"ping_avg":-1e999}]}'
+        '{"hosts":[{"domain":"nitter.xitter.cc","healthy":true,"points":1e999,"ping_avg":-1e999}]}'
     ));
-    assert.equal(parsed["nitter.kareem.one"].healthy, true);
-    assert.equal(parsed["nitter.kareem.one"].points, null);
-    assert.equal(parsed["nitter.kareem.one"].ping, null);
+    assert.equal(parsed["nitter.xitter.cc"].healthy, true);
+    assert.equal(parsed["nitter.xitter.cc"].points, null);
+    assert.equal(parsed["nitter.xitter.cc"].ping, null);
 });
 
 test("the 15-minute timer refetches status even though the last answer arrived just after its request started", async () => {
@@ -286,23 +286,23 @@ test("the 15-minute timer refetches status even though the last answer arrived j
 
 test("parseStatus normalizes domain casing and a trailing dot", () => {
     const parsed = bg.parseStatus({
-        hosts: [{ domain: "Nitter.Kareem.One.", healthy: true, points: 50 }]
+        hosts: [{ domain: "Nitter.Xitter.Cc.", healthy: true, points: 50 }]
     });
-    assert.deepEqual(Object.keys(parsed), ["nitter.kareem.one"]);
-    assert.equal(parsed["nitter.kareem.one"].healthy, true);
+    assert.deepEqual(Object.keys(parsed), ["nitter.xitter.cc"]);
+    assert.equal(parsed["nitter.xitter.cc"].healthy, true);
 });
 
 test("a seed instance without a matching host permission is excluded from ranking", () => {
     const strippedManifest = JSON.parse(JSON.stringify(manifest));
     strippedManifest.permissions = strippedManifest.permissions.filter(
-        p => p !== "https://shitter.thepixora.com/*"
+        p => p !== "https://nitter.r4fo.com/*"
     );
     const bg2 = load(strippedManifest);
 
-    assert.ok(!bg2.PERMITTED_ORIGINS.has("https://shitter.thepixora.com"));
-    assert.ok(bg2.SEED_INSTANCES.includes("https://shitter.thepixora.com"), "the raw seed list itself is unchanged");
+    assert.ok(!bg2.PERMITTED_ORIGINS.has("https://nitter.r4fo.com"));
+    assert.ok(bg2.SEED_INSTANCES.includes("https://nitter.r4fo.com"), "the raw seed list itself is unchanged");
     assert.ok(
-        !Array.from(bg2.candidateOrigins()).includes("https://shitter.thepixora.com"),
+        !Array.from(bg2.candidateOrigins()).includes("https://nitter.r4fo.com"),
         "an unpermitted seed must not be redirected to -- its outcome events would be unobservable"
     );
 });
@@ -354,17 +354,23 @@ test("X's own locale-prefixed policy pages stay on X", () => {
     assert.equal(bg.isRedirectablePath("/en/with_replies"), true);
 });
 
-test("PERMITTED_ORIGINS is exactly the manifest's sixteen instance origins", () => {
+test("PERMITTED_ORIGINS is exactly the manifest's fourteen instance origins", () => {
     const origins = [...bg.PERMITTED_ORIGINS].sort();
-    assert.equal(origins.length, 16);
+    assert.equal(origins.length, 14);
     assert.ok(!origins.includes("https://status.d420.de"));
     for (const seed of bg.SEED_INSTANCES) {
         assert.ok(bg.PERMITTED_ORIGINS.has(seed), `${seed} must be permitted`);
     }
 });
 
+test("SEED_INSTANCES has no duplicates", () => {
+    const seeds = [...bg.SEED_INSTANCES];
+    const dupes = seeds.filter((seed, i) => seeds.indexOf(seed) !== i);
+    assert.deepEqual(dupes, []);
+});
+
 test("instances dropped from the seed list stay permitted, and return live once the service reports them healthy", () => {
-    const dropped = ["nitter.kareem.one", "nitter.click"];
+    const dropped = ["nitter.click", "nitter.xitter.cc"];
     const seeds = [...bg.SEED_INSTANCES];
 
     for (const domain of dropped) {
@@ -398,13 +404,13 @@ test("a link clicked from inside a Nitter instance is still tracked for fallback
         type: "main_frame",
         tabId: tabId,
         requestId: "req-1",
-        url: "https://nitter.kareem.one/jack/status/1",
-        originUrl: "https://nitter.kareem.one/jack"
+        url: "https://nitter.xitter.cc/jack/status/1",
+        originUrl: "https://nitter.xitter.cc/jack"
     });
 
     const record = bg.getActiveRedirects().get(tabId);
     assert.ok(record, "an internal Nitter link click must still be tracked, so a failure it leads to can fall back");
-    assert.equal(record.tried[0], "https://nitter.kareem.one");
+    assert.equal(record.tried[0], "https://nitter.xitter.cc");
 });
 
 test("record.path is kept in sync with a followed navigation, not left at its original value", () => {
@@ -414,7 +420,7 @@ test("record.path is kept in sync with a followed navigation, not left at its or
         type: "main_frame",
         tabId: tabId,
         requestId: "req-a",
-        url: "https://nitter.kareem.one/jack"
+        url: "https://nitter.xitter.cc/jack"
     });
     assert.equal(bg.getActiveRedirects().get(tabId).path, "/jack");
 
@@ -422,7 +428,7 @@ test("record.path is kept in sync with a followed navigation, not left at its or
         type: "main_frame",
         tabId: tabId,
         requestId: "req-b",
-        url: "https://nitter.kareem.one/jack/status/123"
+        url: "https://nitter.xitter.cc/jack/status/123"
     });
     assert.equal(
         bg.getActiveRedirects().get(tabId).path,
@@ -626,14 +632,14 @@ function sweepingRandom() {
 }
 
 test("a tracked instance with no score stays in the spread instead of being starved out", () => {
-    const unscored = "https://shitter.thepixora.com";
+    const unscored = "https://nitter.r4fo.com";
 
     // Two scored instances, so the signal can discriminate; a third the
     // service tracks but gives no points or ping must still be reachable.
     const hosts = {
         "nitter.click": { healthy: true, points: 55, ping: 276 },
         "nitter.netbub.com": { healthy: true, points: 40, ping: 900 },
-        "shitter.thepixora.com": { healthy: true, points: null, ping: null }
+        "nitter.r4fo.com": { healthy: true, points: null, ping: null }
     };
 
     const bg2 = load(undefined, undefined, sweepingRandom());
@@ -644,7 +650,7 @@ test("a tracked instance with no score stays in the spread instead of being star
 });
 
 test("while status data is fresh, a seed the service doesn't track is left out of the spread but kept as a fallback", () => {
-    const untracked = "https://shitter.thepixora.com";
+    const untracked = "https://nitter.r4fo.com";
     const hosts = {
         "nitter.click": { healthy: true, points: 55, ping: 276 },
         "nitter.netbub.com": { healthy: true, points: 40, ping: 900 }
@@ -677,7 +683,7 @@ test("if the service tracks none of the otherwise-clean instances, nothing is fi
     const bg2 = load(undefined, undefined, sweepingRandom());
 
     // Only an unhealthy entry is tracked, so every clean candidate is untracked.
-    bg2.setStatus({ "nitter.kareem.one": { healthy: false } }, Date.now());
+    bg2.setStatus({ "nitter.xitter.cc": { healthy: false } }, Date.now());
     bg2.recomputeRanking();
 
     assert.equal(spreadPicks(bg2, 200).size, bg2.SEED_INSTANCES.length);
@@ -695,16 +701,16 @@ test("pickInitialInstance falls back to the strict top pick once every candidate
 });
 
 test("recordLocal keeps BROKEN entries and drops cleared ones", () => {
-    bg.recordLocal("https://nitter.kareem.one", "BROKEN");
-    assert.ok("https://nitter.kareem.one" in bg.getLocalHealth());
+    bg.recordLocal("https://nitter.xitter.cc", "BROKEN");
+    assert.ok("https://nitter.xitter.cc" in bg.getLocalHealth());
 
-    bg.recordLocal("https://nitter.kareem.one", "OK");
-    assert.ok(!("https://nitter.kareem.one" in bg.getLocalHealth()));
+    bg.recordLocal("https://nitter.xitter.cc", "OK");
+    assert.ok(!("https://nitter.xitter.cc" in bg.getLocalHealth()));
 });
 
 test("demotion length follows the failure kind, not a single flat TTL", () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
-    const origin = "https://nitter.kareem.one";
+    const origin = "https://nitter.xitter.cc";
 
     bg2.recordLocal(origin, "BROKEN", "busy");
     assert.equal(bg2.failureTTL(bg2.getLocalHealth()[origin]), 5 * 60 * 1000);
@@ -743,7 +749,7 @@ test("a rate limit and a dead host no longer bench an instance for the same time
 
 test("repeat failures escalate the demotion, and a success clears the accumulated strikes", () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
-    const origin = "https://nitter.kareem.one";
+    const origin = "https://nitter.xitter.cc";
     const base = 5 * 60 * 1000;
 
     bg2.recordLocal(origin, "BROKEN", "busy");
@@ -901,7 +907,7 @@ test("a fleet-wide template change never cascades into demoting the fleet", asyn
 
 test("an entry cached by an older version is still honoured and still expires", () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
-    const origin = "https://nitter.kareem.one";
+    const origin = "https://nitter.xitter.cc";
 
     // No kind, no strikes -- the shape written before failure kinds existed.
     bg2.getLocalHealth()[origin] = { state: "BROKEN", at: 0 };
@@ -1437,11 +1443,11 @@ test("pickInitialInstance prefers a set instance while it's healthy", async () =
 
 test("a preferred instance the fresh status data omits is still honored", async () => {
     const bg2 = load(undefined, undefined, sweepingRandom());
-    const preferred = "https://shitter.thepixora.com";
+    const preferred = "https://nitter.r4fo.com";
 
     await bg2.sendMessage({ type: "setPreferred", origin: preferred });
     bg2.setStatus({
-        "nitter.kareem.one": { healthy: true, points: 50, ping: 500 },
+        "nitter.xitter.cc": { healthy: true, points: 50, ping: 500 },
         "nitter.netbub.com": { healthy: true, points: 50, ping: 500 }
     }, Date.now());
     bg2.recomputeRanking();
@@ -1513,10 +1519,10 @@ test("getPopupState reports the active tab's origin only when it's a permitted N
 
 test("init() loads a valid stored preference, but discards one that's no longer a permitted origin", async () => {
     const validBg = load(undefined, undefined, undefined, {
-        initialStorage: { preferredInstance: "https://nitter.kareem.one" }
+        initialStorage: { preferredInstance: "https://nitter.xitter.cc" }
     });
     await flushMicrotasks();
-    assert.equal(validBg.getPreferredInstance(), "https://nitter.kareem.one");
+    assert.equal(validBg.getPreferredInstance(), "https://nitter.xitter.cc");
 
     const staleBg = load(undefined, undefined, undefined, {
         initialStorage: { preferredInstance: "https://no-longer-permitted.example" }
