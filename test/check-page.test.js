@@ -122,6 +122,10 @@ test("'Quick check' button puzzle reports as a puzzle that needs a click", () =>
     assert.equal(classifyHTML("shield-quick-check.html"), "puzzle");
 });
 
+test("nitter.click's 'click here to continue' page reports as a puzzle that needs a click", () => {
+    assert.equal(classifyHTML("aragorn-click-check.html"), "puzzle");
+});
+
 test("wisteria proof-of-work page is a challenge, not unknown", () => {
     assert.equal(classifyHTML("wisteria-challenge.html"), "challenge");
 });

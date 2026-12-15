@@ -8,7 +8,8 @@
 // Returns one of six values: false when the page is fine (a real page or a
 // "not found" result); "challenge" for an anti-bot interstitial that hasn't
 // resolved yet (Cloudflare, Anubis, go-away or Gandalf); "puzzle" for a bot
-// check that only a click can pass (dogcaptcha, "Quick check"); "fail" for a
+// check that only a click can pass (dogcaptcha, "Quick check", nitter.click's
+// "click here to continue"); "fail" for a
 // confidently-identified instance failure (a named
 // rate-limit/auth phrase, in content or Nitter's own error panel);
 // "unsupported" when the instance renders its own notice that the requested
@@ -82,8 +83,9 @@
     // 1b. A bot check that never passes on its own: dogcaptcha's picture grid
     //     (shitter.thepixora.com) and the nine-button "Quick check" served
     //     from /__shield/ as HTTP 403 (nitter.jaydenha.uk), both seen live
-    //     2026-11-18.
-    if (document.querySelector('[href^="/dogcaptcha/"], [action^="/__shield/"], [href^="/__shield/"]')) {
+    //     2026-11-18. nitter.click's "click here to continue" link carries
+    //     an __aragorn token (seen 2026-12-15).
+    if (document.querySelector('[href^="/dogcaptcha/"], [action^="/__shield/"], [href^="/__shield/"], a[href*="__aragorn="]')) {
         return "puzzle";
     }
 

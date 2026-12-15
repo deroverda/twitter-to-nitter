@@ -32,7 +32,7 @@ const EXPORTS = [
     "pickInitialInstance", "templateMismatchTripped", "NAV_TIMEOUT_MS",
     "NAV_STREAM_TIMEOUT_MS", "MAX_FALLBACK_MS", "readBoundedJSON", "STATUS_MAX_BODY_BYTES",
     "locallyBroken", "failureTTL", "FAILURE_BASE_TTL_MS", "FAILURE_STRIKE_WINDOW_MS",
-    "FAILURE_MAX_STRIKES", "stripTrackingParams"
+    "FAILURE_MAX_STRIKES", "stripTrackingParams", "carriedPath"
 ];
 
 // A controllable fake clock and timer queue, so watchdog/switchInstance tests
@@ -500,6 +500,13 @@ test("stripTrackingParams drops X's share-tracking parameters and leaves every o
     assert.equal(bg.stripTrackingParams("?ref_src=twsrc%5Etfw&ref_url=https%3A%2F%2Fexample.com&tab=media"), "?tab=media");
     assert.equal(bg.stripTrackingParams("?s"), "");
     assert.equal(bg.stripTrackingParams("?s=&&t"), "");
+});
+
+test("carriedPath drops bot-check tokens and keeps every other parameter as it was", () => {
+    assert.equal(bg.carriedPath(new URL("https://nitter.click/search?__aragorn=x-y_z&q=musk")), "/search?q=musk");
+    assert.equal(bg.carriedPath(new URL("https://nitter.click/search?__galadriel=abc")), "/search");
+    assert.equal(bg.carriedPath(new URL("https://nitter.click/search?q=a%20b+c&f=tweets")), "/search?q=a%20b+c&f=tweets");
+    assert.equal(bg.carriedPath(new URL("https://nitter.click/NASA?s=20")), "/NASA?s=20", "only bot-check tokens are dropped here");
 });
 
 test("stripTrackingParams matches whole keys only, not parameters that merely start with s or t", () => {
@@ -1874,4 +1881,26 @@ test("fallback from a bot check's own /.well-known/ page carries the page the us
     const next = new URL(updates[updates.length - 1].url);
     assert.notEqual(next.origin, origin);
     assert.equal(next.pathname + next.search, "/NASA");
+});
+
+test("fallback from nitter.click's click check drops its one-time __galadriel and __aragorn tokens", async () => {
+    const origin = "https://nitter.click";
+    const check = origin + "/search?__galadriel=tok1&q=musk";
+    const bg2 = load(undefined, undefined, undefined, { now: 0, executeScript: async () => ["puzzle"] });
+    const html = [{ name: "Content-Type", value: "text/html" }];
+
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: origin + "/search?q=musk" });
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: check });
+    assert.equal(bg2.getActiveRedirects().get(1).path, "/search?q=musk");
+
+    bg2.setTab(origin + "/search?__aragorn=tok2&q=musk", "complete");
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r2", url: origin + "/search?__aragorn=tok2&q=musk" });
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, requestId: "r2", url: origin + "/search?__aragorn=tok2&q=musk", statusCode: 200, responseHeaders: html });
+    await flushSwitch();
+
+    const updates = bg2.getTabUpdateCalls();
+    assert.equal(updates.length, 1, "fell back to another instance");
+    const next = new URL(updates[0].url);
+    assert.notEqual(next.origin, origin);
+    assert.equal(next.pathname + next.search, "/search?q=musk");
 });

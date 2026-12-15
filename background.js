@@ -1108,7 +1108,11 @@ function isRedirectablePath(pathname) {
 // exact original encoding.
 const X_TRACKING_PARAMS = new Set(["s", "t", "ref_src", "ref_url"]);
 
-function stripTrackingParams(search) {
+// One-time tokens nitter.click's bot check adds to the page address. They mean
+// nothing to another instance and must not be carried there on fallback.
+const BOT_CHECK_PARAMS = new Set(["__galadriel", "__aragorn"]);
+
+function stripParams(search, keys) {
   if (!search) {
     return "";
   }
@@ -1116,9 +1120,18 @@ function stripTrackingParams(search) {
   const kept = search
     .slice(1)
     .split("&")
-    .filter((pair) => pair && !X_TRACKING_PARAMS.has(pair.split("=")[0]));
+    .filter((pair) => pair && !keys.has(pair.split("=")[0]));
 
   return kept.length > 0 ? "?" + kept.join("&") : "";
+}
+
+function stripTrackingParams(search) {
+  return stripParams(search, X_TRACKING_PARAMS);
+}
+
+// The path and query an instance page would carry to the next instance.
+function carriedPath(url) {
+  return url.pathname + stripParams(url.search, BOT_CHECK_PARAMS);
 }
 
 // ============================================================
@@ -1541,7 +1554,7 @@ async function switchInstance(
     // own page is the exception: fall back to the page the user asked for.
     livePath = isBotCheckPath(currentUrl.pathname)
       ? record.path
-      : currentUrl.pathname + currentUrl.search;
+      : carriedPath(currentUrl);
   }
 
   clearWatchdog(tabId);
@@ -1639,7 +1652,7 @@ browser.webRequest.onBeforeRequest.addListener(
       // the record. A bot check's own /.well-known/ page is not content and
       // must never be carried to the next instance.
       if (!isBotCheckPath(url.pathname)) {
-        record.path = url.pathname + url.search;
+        record.path = carriedPath(url);
       }
 
       if (!record.tried.includes(origin)) {
@@ -1659,7 +1672,7 @@ browser.webRequest.onBeforeRequest.addListener(
     // Resuming after a bot check keeps the tried list, and the time spent on
     // the check doesn't count against MAX_FALLBACK_MS.
     activeRedirects.set(details.tabId, {
-      path: url.pathname + url.search,
+      path: carriedPath(url),
       tried: resumes ? parked.tried : [origin],
       timer: null,
       switching: false,
