@@ -1,7 +1,7 @@
 
 <div align="center">
 
-<img src="logo.png" width="512" alt="Twitter/X to Nitter">
+<img src="assets/logo.png" width="512" alt="Twitter/X to Nitter">
 
 </div>
 
