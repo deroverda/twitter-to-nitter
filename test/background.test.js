@@ -86,6 +86,7 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
     const tabState = { url: undefined, status: "loading" };
     const tabsUpdateCalls = [];
     const storageData = { ...(options.initialStorage || {}) };
+    const badge = { text: "" };
 
     const ctx = {
         console: { log: noop, warn: noop, error: noop },
@@ -104,6 +105,9 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
         AbortController: class { constructor() { this.signal = {}; } abort() {} },
         fetch: fetchOverride || (() => Promise.reject(new Error("no network in test"))),
         browser: {
+            browserAction: {
+                setBadgeText: async ({ text }) => { badge.text = text; }
+            },
             runtime: {
                 getManifest: () => manifestOverride || manifest,
                 getURL: (path) => `moz-extension://test-id/${path}`,
@@ -186,6 +190,7 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
         setTab: (url, status) => { tabState.url = url; tabState.status = status || "loading"; },
         getTabUpdateCalls: () => tabsUpdateCalls,
         getStorage: () => ({ ...storageData }),
+        getBadgeText: () => badge.text,
         pendingTimerCount: () => timers.size
     };
 }
@@ -1829,6 +1834,7 @@ test("pausing stops redirects and fallback tracking, survives a restart, and res
     assert.equal(bg2.getActiveRedirects().size, 0, "pausing drops tracked attempts");
     assert.equal(bg2.pendingTimerCount(), 0, "pausing clears watchdogs");
     assert.equal(bg2.getStorage().redirectsPaused, true);
+    assert.equal(bg2.getBadgeText(), "OFF");
 
     assert.deepStrictEqual({ ...bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" }) }, {});
     bg2.followListener({ type: "main_frame", tabId, url: bg2.SEED_INSTANCES[0] + "/jack", requestId: "r1" });
@@ -1840,9 +1846,11 @@ test("pausing stops redirects and fallback tracking, survives a restart, and res
     const restarted = load(undefined, undefined, undefined, { initialStorage: bg2.getStorage() });
     await flushMicrotasks();
     assert.deepStrictEqual({ ...restarted.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" }) }, {});
+    assert.equal(restarted.getBadgeText(), "OFF", "badge restored after a restart");
 
     await bg2.sendMessage({ type: "setPaused", paused: false });
     assert.ok(!("redirectsPaused" in bg2.getStorage()));
+    assert.equal(bg2.getBadgeText(), "");
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
     assert.ok(redirect.redirectUrl, "resuming redirects again");
 });

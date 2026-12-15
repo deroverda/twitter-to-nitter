@@ -331,6 +331,12 @@ let preferredInstance = null;
 // tracked for fallback, so the user can stay on any page they choose.
 let redirectsPaused = false;
 
+function showPausedBadge() {
+  browser.browserAction
+    .setBadgeText({ text: redirectsPaused ? "OFF" : "" })
+    .catch(() => {});
+}
+
 let templateMismatchEvents = [];
 let templateMismatchTrippedUntil = 0;
 
@@ -963,6 +969,7 @@ async function init() {
 
     if (stored && stored[PAUSED_KEY] === true) {
       redirectsPaused = true;
+      showPausedBadge();
     }
 
     // Merge into whatever localHealth already holds rather than resetting
@@ -1037,6 +1044,7 @@ browser.runtime.onMessage.addListener(async (message) => {
 
   if (message.type === "setPaused" && typeof message.paused === "boolean") {
     redirectsPaused = message.paused;
+    showPausedBadge();
 
     if (redirectsPaused) {
       for (const tabId of activeRedirects.keys()) {
