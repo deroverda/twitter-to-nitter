@@ -359,9 +359,9 @@ test("X's own locale-prefixed policy pages stay on X", () => {
     assert.equal(bg.isRedirectablePath("/en/with_replies"), true);
 });
 
-test("PERMITTED_ORIGINS is exactly the manifest's fourteen instance origins", () => {
+test("PERMITTED_ORIGINS is exactly the manifest's fifteen instance origins", () => {
     const origins = [...bg.PERMITTED_ORIGINS].sort();
-    assert.equal(origins.length, 14);
+    assert.equal(origins.length, 15);
     assert.ok(!origins.includes("https://status.d420.de"));
     for (const seed of bg.SEED_INSTANCES) {
         assert.ok(bg.PERMITTED_ORIGINS.has(seed), `${seed} must be permitted`);

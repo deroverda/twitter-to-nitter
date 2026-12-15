@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Twitter/X to Nitter",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "description": "Redirect Twitter/X pages to a working Nitter frontend.",
   "icons": {
     "32": "icon-32.png",
@@ -34,6 +34,7 @@
     "https://nohup.cz/*",
     "https://nitter.ip6arpa.uk/*",
     "https://nitter.femboy.delivery/*",
+    "https://xcopy.uk/*",
     "https://status.d420.de/api/*"
   ],
   "background": {

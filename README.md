@@ -42,6 +42,8 @@ When you open an X/Twitter link:
 
 **Preferred instance:** Click the toolbar icon while on a Nitter page to prefer that instance for future fresh redirects. This is useful because per-instance settings and capabilities such as RSS and NSFW support do not follow automatic switches, and the health ranking cannot know your preferences. If the preferred instance fails, normal fallback still applies, and the preference remains set for when it recovers.
 
+**Pause:** The "Redirect to Nitter" switch in the same popup turns redirects off and on. While it is off, X and Nitter pages open as they are, with no automatic switching, and the toolbar icon shows an "OFF" badge. The setting stays until you switch it back on.
+
 ### Instance selection
 
 The candidate list combines two independent sources:
@@ -75,7 +77,7 @@ The extension can use any instance currently reported healthy by the [health ser
 The seed list plus:
 
 * `nitter.jaydenha.uk`, `nitter.click` and `nitter.xitter.cc`. These were dropped from the seed list but stay permitted, so the health service can bring them back without a release when they recover.
-* `nitter.tiekoetter.com` and `nitter.tiekoetter.is` (where it redirects), `nitter.privacyredirect.com`, `nohup.cz` and `nitter.femboy.delivery`. These are never seeded and are used only while the health service reports them healthy.
+* `nitter.tiekoetter.com` and `nitter.tiekoetter.is` (where it redirects), `nitter.privacyredirect.com`, `nohup.cz`, `nitter.femboy.delivery` and `xcopy.uk`. These are never seeded and are used only while the health service reports them healthy.
 
 The health service can activate or deprioritise these domains between releases, but cannot introduce new domains. Seed instances are never completely removed; unhealthy ones are simply pushed down the ranking.
 
