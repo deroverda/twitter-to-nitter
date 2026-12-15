@@ -304,6 +304,7 @@ const LOOP_SUPPRESS_MS = 10000;
 const STATUS_KEY = "statusCache";
 const HEALTH_KEY = "instanceHealth";
 const PREFERRED_KEY = "preferredInstance";
+const PAUSED_KEY = "redirectsPaused";
 const LEGACY_KEYS = ["workingInstance"];
 
 // ============================================================
@@ -325,6 +326,10 @@ let localHealth = {};
 // a down or since-removed preferred instance just falls through to the
 // normal spread/ranking below, same as if nothing were preferred.
 let preferredInstance = null;
+
+// Set only from the popup. While paused, X loads normally and no tab is
+// tracked for fallback, so the user can stay on any page they choose.
+let redirectsPaused = false;
 
 let templateMismatchEvents = [];
 let templateMismatchTrippedUntil = 0;
@@ -940,6 +945,7 @@ async function init() {
       STATUS_KEY,
       HEALTH_KEY,
       PREFERRED_KEY,
+      PAUSED_KEY,
     ]);
     const cachedStatus = stored && stored[STATUS_KEY];
     const cachedHealth = (stored && stored[HEALTH_KEY]) || {};
@@ -953,6 +959,10 @@ async function init() {
       PERMITTED_ORIGINS.has(stored[PREFERRED_KEY])
     ) {
       preferredInstance = stored[PREFERRED_KEY];
+    }
+
+    if (stored && stored[PAUSED_KEY] === true) {
+      redirectsPaused = true;
     }
 
     // Merge into whatever localHealth already holds rather than resetting
@@ -1009,7 +1019,7 @@ browser.runtime.onMessage.addListener(async (message) => {
     });
     const currentOrigin = tab && tab.url ? originOf(tab.url) : null;
 
-    return { currentOrigin, preferredInstance };
+    return { currentOrigin, preferredInstance, redirectsPaused };
   }
 
   if (
@@ -1023,6 +1033,23 @@ browser.runtime.onMessage.addListener(async (message) => {
       .catch(() => {});
 
     return { preferredInstance };
+  }
+
+  if (message.type === "setPaused" && typeof message.paused === "boolean") {
+    redirectsPaused = message.paused;
+
+    if (redirectsPaused) {
+      for (const tabId of activeRedirects.keys()) {
+        clearWatchdog(tabId);
+      }
+      activeRedirects.clear();
+      parkedRedirects.clear();
+      browser.storage.local.set({ [PAUSED_KEY]: true }).catch(() => {});
+    } else {
+      browser.storage.local.remove(PAUSED_KEY).catch(() => {});
+    }
+
+    return { redirectsPaused };
   }
 
   if (message.type === "clearPreferred") {
@@ -1153,7 +1180,7 @@ browser.webRequest.onBeforeRequest.addListener(
     // There is no tab to redirect, and tracking a record keyed by -1
     // would let it collide with -- and cascade unrelated fallback
     // attempts against -- every other such phantom request.
-    if (details.tabId < 0) {
+    if (details.tabId < 0 || redirectsPaused) {
       return {};
     }
 
@@ -1566,7 +1593,7 @@ async function switchInstance(
 // fresh redirect, instead of stranding the user on it.
 browser.webRequest.onBeforeRequest.addListener(
   (details) => {
-    if (details.type !== "main_frame" || details.tabId < 0) {
+    if (details.type !== "main_frame" || details.tabId < 0 || redirectsPaused) {
       return;
     }
 

@@ -8,7 +8,17 @@ async function render() {
     const statusEl = document.getElementById("status");
     const actionEl = document.getElementById("action");
 
-    const { currentOrigin, preferredInstance } = await browser.runtime.sendMessage({ type: "getPopupState" });
+    const enabledEl = document.getElementById("enabled");
+
+    const { currentOrigin, preferredInstance, redirectsPaused } = await browser.runtime.sendMessage({ type: "getPopupState" });
+
+    enabledEl.checked = !redirectsPaused;
+    enabledEl.disabled = false;
+    enabledEl.onchange = async () => {
+        await browser.runtime.sendMessage({ type: "setPaused", paused: !enabledEl.checked });
+        render();
+    };
+    document.getElementById("pausedNote").hidden = !redirectsPaused;
 
     if (currentOrigin && currentOrigin === preferredInstance) {
         statusEl.textContent = `Preferring ${domainOf(currentOrigin)}.`;

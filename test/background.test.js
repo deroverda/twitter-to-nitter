@@ -1815,3 +1815,34 @@ test("a previous page on the same instance is not mistaken for the new one", asy
 
     assert.equal(bg2.getTabUpdateCalls().length, 1, "the new page is the one checked");
 });
+
+test("pausing stops redirects and fallback tracking, survives a restart, and resuming restores them", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const tabId = 77;
+
+    bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
+    assert.ok(bg2.getActiveRedirects().has(tabId), "redirect tracked before pausing");
+
+    const paused = await bg2.sendMessage({ type: "setPaused", paused: true });
+    assert.equal(paused.redirectsPaused, true);
+    assert.equal(bg2.getActiveRedirects().size, 0, "pausing drops tracked attempts");
+    assert.equal(bg2.pendingTimerCount(), 0, "pausing clears watchdogs");
+    assert.equal(bg2.getStorage().redirectsPaused, true);
+
+    assert.deepStrictEqual({ ...bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" }) }, {});
+    bg2.followListener({ type: "main_frame", tabId, url: bg2.SEED_INSTANCES[0] + "/jack", requestId: "r1" });
+    assert.equal(bg2.getActiveRedirects().size, 0, "a Nitter page opened while paused is not tracked");
+
+    bg2.setTab("https://x.com/jack", "complete");
+    assert.equal((await bg2.sendMessage({ type: "getPopupState" })).redirectsPaused, true);
+
+    const restarted = load(undefined, undefined, undefined, { initialStorage: bg2.getStorage() });
+    await flushMicrotasks();
+    assert.deepStrictEqual({ ...restarted.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" }) }, {});
+
+    await bg2.sendMessage({ type: "setPaused", paused: false });
+    assert.ok(!("redirectsPaused" in bg2.getStorage()));
+    const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
+    assert.ok(redirect.redirectUrl, "resuming redirects again");
+});
