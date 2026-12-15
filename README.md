@@ -56,7 +56,7 @@ It also:
 * Keeps the original path and query string, minus X's share-tracking parameters (`s`, `t`, `ref_src`, `ref_url`), which would only pass X's tracking token to the instance operator.
 * Leaves X-only pages such as `/home`, `/notifications`, `/messages`, `/settings` and `/login` on X.
 * Remembers instances that failed for you and avoids them for a while, longer the worse the failure was and the more often it repeats.
-* Waits on bot checks that solve themselves (Cloudflare, Anubis, go-away, Gandalf). A check that needs a click, such as a picture puzzle, is skipped for another instance, unless none is left or it is the instance you chose to keep. A page it does not recognise gets 5 seconds before fallback.
+* Waits on bot checks that solve themselves (Cloudflare, Anubis, go-away, Gandalf, wisteria and nitter.r4fo.com's own check). A check that needs a click, such as a picture puzzle, is skipped for another instance, unless none is left or it is the instance you chose to keep. A page it does not recognise gets 5 seconds before fallback.
 * Moves on when the instance has a feature disabled, such as search, without marking the instance as failing.
 
 ## Instances
