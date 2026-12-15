@@ -1,0 +1,76 @@
+<html><head>
+        <title>verifying you're not a bot</title>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>
+            body {
+                background-color: #0e0e0e;
+                color: #f2d9fa;
+                font-family: monospace;
+            }
+            .parent {
+                display: flex;
+                justify-content: center;
+                align-items: center;
+                margin: 0;
+            }
+            .logo {
+                color: #d39de3;
+            }
+            .footer {
+                color: #303030;
+                font-size: 8pt;
+            }
+            a, a:hover, a:visited, a:active {
+                color: inherit;
+            }
+            .error {
+                color: #e39d9d;
+            }
+            .slightly-darker-status {
+                color: #a18da8;
+            }
+            p {
+                white-space: pre-line;
+            }
+            .important {
+                display: none;
+            }
+        </style>
+        <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQEAYAAABPYyMiAAAABmJLR0T///////8JWPfcAAAACXBIWXMAAABIAAAASABGyWs+AAAAF0lEQVRIx2NgGAWjYBSMglEwCkbBSAcACBAAAeaR9cIAAAAASUVORK5CYII=">
+    </head>
+    <body data-contact-admin="email: hello [ AT ] mizuki [ DOT ] st, or open an issue at https://codeberg.org/wiltshire/wisteria" data-redirect="/NASA">
+        <div class="parent">
+            <center>
+                <pre class="logo">   .__          __               .__
+__  _  _|__| _______/  |_  ___________|__|____
+\ \/ \/ /  |/  ___/\   __\/ __ \_  __ \  \__  \
+   \     /|  |\___ \  |  | \  ___/|  | \/  |/ __ \_
+    \/\_/ |__/____  &gt; |__|  \___  &gt;__|  |__(____  /
+                 \/            \/              \/
+                </pre>
+                <p id="status2">verifying you're not a bot...</p>
+                <p class="slightly-darker-status" id="status">calculating a hash... hashrate: 54 H/s
+
+ this might take some time. don't reload this page, it is not stuck</p>
+
+                <noscript><p class="error">
+                your browser doesn't support/disabled javascript.
+                sadly, this system needs to perform a proof-of-work check on your browser.
+                wisteria <a href="https://codeberg.org/wiltshire/wisteria/wiki/privacy">respects your privacy</a>, so you might have to enable js to proceed
+                </p></noscript>
+
+                <p id="error" class="error"></p>
+
+                <p class="footer">request id: <b>gcmojxzxy4em3ry3</b> / <a href="https://git.mizuki.st/wiltshire/wisteria">source code</a> / trans rights are human rights 🏳️‍⚧️</p>
+            </center>
+            <a href="/.well-known/wisteria/cats.jpg" aria-hidden="true" style="display:none;">docs</a>
+        </div>
+        <form action="#" id="registration" class="important" aria-hidden="">
+            <label for="lname" aria-hidden="">Last name:</label><br>
+            <input type="text" id="lname" name="lname" aria-hidden="">
+            <button type="submit" aria-hidden="">Submit</button>
+        </form>
+        <script type="text/javascript" src="/.well-known/wisteria/challenge.js"></script>
+        <script type="text/javascript" src="/.well-known/wisteria/generic_checks.js"></script>
+    
+</body></html>

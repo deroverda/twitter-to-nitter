@@ -64,13 +64,16 @@
     //    its parameters in script#anubis_challenge; go-away serves its assets
     //    and its meta-refresh from its own /go-away/cmd/go-away/ path. Gandalf
     //    (nitter.netbub.com since 2026-11) serves everything from /.gandalf/
-    //    and passes on its own a couple of seconds later.
+    //    and passes on its own a couple of seconds later. wisteria (ruf.st)
+    //    and r4fo's own check (nitter.r4fo.com), seen 2026-12-15, load their
+    //    proof-of-work scripts from /.well-known/ and pass within 15 seconds.
     if (
         document.querySelector('script[src*="/cdn-cgi/challenge-platform"]') ||
         document.querySelector("#challenge-form") ||
         document.querySelector("script#anubis_challenge") ||
         document.querySelector('[href*="/go-away/cmd/go-away/"], [src*="/go-away/cmd/go-away/"]') ||
         document.querySelector('[href^="/.gandalf/"], [action^="/.gandalf/"]') ||
+        document.querySelector('script[src^="/.well-known/wisteria/"], script[src^="/.well-known/r4fo-check/"]') ||
         (!looksLikeNitter && (document.title || "").toLowerCase().includes("just a moment"))
     ) {
         return "challenge";

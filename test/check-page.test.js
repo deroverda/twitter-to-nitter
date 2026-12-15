@@ -121,3 +121,11 @@ test("dogcaptcha picture puzzle reports as a puzzle that needs a click", () => {
 test("'Quick check' button puzzle reports as a puzzle that needs a click", () => {
     assert.equal(classifyHTML("shield-quick-check.html"), "puzzle");
 });
+
+test("wisteria proof-of-work page is a challenge, not unknown", () => {
+    assert.equal(classifyHTML("wisteria-challenge.html"), "challenge");
+});
+
+test("r4fo-check proof-of-work page is a challenge, not unknown", () => {
+    assert.equal(classifyHTML("r4fo-check-challenge.html"), "challenge");
+});
