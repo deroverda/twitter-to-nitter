@@ -514,8 +514,9 @@ test("stripTrackingParams matches whole keys only, not parameters that merely st
     assert.equal(bg.stripTrackingParams("?S=20&T=abc"), "?S=20&T=abc", "keys are case-sensitive, as X sends them lowercase");
 });
 
-test("a shared X link is redirected without its tracking parameters, and fallback keeps the cleaned path", () => {
+test("a shared X link is redirected without its tracking parameters, and fallback keeps the cleaned path", async () => {
     const bg2 = load();
+    await flushMicrotasks();
     const tabId = 7001;
 
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack/status/20?s=20&t=AbC-123&lang=en" });
@@ -934,6 +935,7 @@ test("an entry cached by an older version is still honoured and still expires", 
 
 test("a pure timeout with no response at all falls back once NAV_TIMEOUT_MS elapses", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6000;
 
     bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
@@ -958,6 +960,7 @@ function startAttempt(bg2, tabId) {
 
 test("watchdog still falls back when the tab is pending with no readable URL, as after clicking an X link on an external site", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6100;
     const origin = startAttempt(bg2, tabId);
 
@@ -970,6 +973,7 @@ test("watchdog still falls back when the tab is pending with no readable URL, as
 
 test("watchdog leaves the tab alone once it finished loading a site the extension can't read", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6101;
 
     startAttempt(bg2, tabId);
@@ -983,6 +987,7 @@ test("watchdog leaves the tab alone once it finished loading a site the extensio
 
 test("watchdog leaves the tab alone once it finished loading a different permitted instance", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6102;
     const origin = startAttempt(bg2, tabId);
     const other = bg2.SEED_INSTANCES.find((seed) => seed !== origin);
@@ -996,6 +1001,7 @@ test("watchdog leaves the tab alone once it finished loading a different permitt
 
 test("watchdog still falls back when the tab finished loading the very instance it was waiting on", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6103;
     const origin = startAttempt(bg2, tabId);
 
@@ -1010,6 +1016,7 @@ test("watchdog drops the attempt when the tab no longer exists", async () => {
         now: 0,
         tabsGet: async () => { throw new Error("No tab with id"); }
     });
+    await flushMicrotasks();
     const tabId = 6104;
 
     startAttempt(bg2, tabId);
@@ -1032,6 +1039,7 @@ function trackedRequest(bg2, tabId, requestId) {
 
 test("pressing Stop mid-load ends the attempt without demoting the instance or falling back", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6200;
     const origin = trackedRequest(bg2, tabId, "req-1");
 
@@ -1048,6 +1056,7 @@ test("pressing Stop mid-load ends the attempt without demoting the instance or f
 
 test("an abort from a superseded request does not end the attempt that replaced it", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6201;
     const origin = trackedRequest(bg2, tabId, "req-2");
 
@@ -1057,8 +1066,9 @@ test("an abort from a superseded request does not end the attempt that replaced 
     assert.equal(bg2.pendingTimerCount(), 1, "and keeps its watchdog");
 });
 
-test("a genuine network failure demotes the instance as dead and falls back", () => {
+test("a genuine network failure demotes the instance as dead and falls back", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6202;
     const origin = trackedRequest(bg2, tabId, "req-3");
 
@@ -1072,6 +1082,7 @@ test("a genuine network failure demotes the instance as dead and falls back", ()
 
 test("onResponseStarted re-arms the watchdog at the longer streaming timeout instead of treating a slow response as dead", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     const tabId = 6001;
 
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
@@ -1104,6 +1115,7 @@ test("switchInstance bounds total fallback time by elapsed wall-clock time, not 
     wideManifest.permissions.push(...extraHosts.map((host) => `https://${host}/*`));
 
     const bg2 = load(wideManifest, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
     bg2.setStatus(Object.fromEntries(extraHosts.map((host) => [host, { healthy: true }])), 0);
     bg2.recomputeRanking();
 
@@ -1276,6 +1288,7 @@ test("a stale watchdog cannot hijack a newer same-origin attempt (self-redirect 
             return { url: undefined, status: "loading" };
         }
     });
+    await flushMicrotasks();
     const tabId = 9000;
 
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
@@ -1860,6 +1873,17 @@ test("pausing stops redirects and fallback tracking, survives a restart, and res
     assert.equal(bg2.getBadgeText(), "");
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
     assert.ok(redirect.redirectUrl, "resuming redirects again");
+});
+
+test("an X page loading before the stored pause is read still stays on X", async () => {
+    const bg2 = load(undefined, undefined, undefined, { initialStorage: { redirectsPaused: true } });
+
+    const early = await bg2.interceptListener({ type: "main_frame", tabId: 5, url: "https://x.com/NASA" });
+    assert.deepStrictEqual({ ...early }, {}, "a restored x.com tab must not be redirected while paused");
+
+    const unpaused = load();
+    const redirect = await unpaused.interceptListener({ type: "main_frame", tabId: 5, url: "https://x.com/NASA" });
+    assert.ok(redirect.redirectUrl, "without a stored pause the early request still redirects");
 });
 
 test("fallback from a bot check's own /.well-known/ page carries the page the user asked for", async () => {

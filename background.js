@@ -1002,7 +1002,13 @@ async function init() {
   refreshStatus();
 }
 
-init();
+// Firefox sends a tab restored at startup through the redirect listener before
+// init() has read storage, so a saved pause was ignored for that first load.
+// Requests that arrive before then wait for it (see the listener below).
+let settingsLoaded = false;
+const settingsReady = init().then(() => {
+  settingsLoaded = true;
+});
 setInterval(refreshStatus, STATUS_REFRESH_MS);
 
 // ============================================================
@@ -1177,7 +1183,8 @@ function noteRedirect(tabId) {
 // Interception
 //
 // Synchronous: reads only in-memory state and returns a redirect immediately.
-// Nothing here awaits storage, the status service, or any probe.
+// Nothing here awaits the status service or any probe; only a request that
+// arrives before the stored settings are read waits for them.
 // ============================================================
 
 const activeRedirects = new Map();
@@ -1196,77 +1203,85 @@ const parkedRedirects = new Map();
 // resuming after an await must re-check it still matches before acting.
 let nextAttemptId = 0;
 
+// Firefox lets a blocking listener return a Promise (MDN, onBeforeRequest).
+// Only requests that arrive before the stored settings are read take that
+// path; every later decision stays synchronous.
 browser.webRequest.onBeforeRequest.addListener(
-  (details) => {
-    if (details.type !== "main_frame") {
-      return {};
-    }
-
-    // tabId is -1 for requests not tied to a real tab, e.g. Firefox's
-    // speculative/predictive connections for address-bar suggestions.
-    // There is no tab to redirect, and tracking a record keyed by -1
-    // would let it collide with -- and cascade unrelated fallback
-    // attempts against -- every other such phantom request.
-    if (details.tabId < 0 || redirectsPaused) {
-      return {};
-    }
-
-    parkedRedirects.delete(details.tabId);
-
-    let url;
-
-    try {
-      url = new URL(details.url);
-    } catch {
-      return {};
-    }
-
-    // A new X navigation that ends up loading real X (unsupported path,
-    // breaker open, or no candidate instance) supersedes whatever Nitter
-    // attempt this tab was tracking. Clear it here rather than leaving it
-    // for the watchdog to time out later and yank the tab back to Nitter
-    // once the user is already looking at the X page they landed on.
-    if (!TWITTER_HOSTS.has(url.hostname) || !isRedirectablePath(url.pathname)) {
-      clearWatchdog(details.tabId);
-      activeRedirects.delete(details.tabId);
-      return {};
-    }
-
-    if (breakerOpen(details.tabId)) {
-      clearWatchdog(details.tabId);
-      activeRedirects.delete(details.tabId);
-      return {};
-    }
-
-    const origin = pickInitialInstance();
-
-    if (!origin) {
-      clearWatchdog(details.tabId);
-      activeRedirects.delete(details.tabId);
-      return {};
-    }
-
-    const path = url.pathname + stripTrackingParams(url.search);
-
-    // A new X interception on this tab supersedes whatever the tab was
-    // doing before; clear any watchdog left over from that prior attempt
-    // so it can't fire later and act on this new record instead.
-    clearWatchdog(details.tabId);
-    activeRedirects.set(details.tabId, {
-      path: path,
-      tried: [origin],
-      timer: null,
-      switching: false,
-      startedAt: Date.now(),
-    });
-    noteRedirect(details.tabId);
-    armWatchdog(details.tabId, origin);
-
-    return { redirectUrl: origin + path };
-  },
+  (details) =>
+    settingsLoaded
+      ? interceptXNavigation(details)
+      : settingsReady.then(() => interceptXNavigation(details)),
   { urls: TWITTER_URL_PATTERNS, types: ["main_frame"] },
   ["blocking"],
 );
+
+function interceptXNavigation(details) {
+  if (details.type !== "main_frame") {
+    return {};
+  }
+
+  // tabId is -1 for requests not tied to a real tab, e.g. Firefox's
+  // speculative/predictive connections for address-bar suggestions.
+  // There is no tab to redirect, and tracking a record keyed by -1
+  // would let it collide with -- and cascade unrelated fallback
+  // attempts against -- every other such phantom request.
+  if (details.tabId < 0 || redirectsPaused) {
+    return {};
+  }
+
+  parkedRedirects.delete(details.tabId);
+
+  let url;
+
+  try {
+    url = new URL(details.url);
+  } catch {
+    return {};
+  }
+
+  // A new X navigation that ends up loading real X (unsupported path,
+  // breaker open, or no candidate instance) supersedes whatever Nitter
+  // attempt this tab was tracking. Clear it here rather than leaving it
+  // for the watchdog to time out later and yank the tab back to Nitter
+  // once the user is already looking at the X page they landed on.
+  if (!TWITTER_HOSTS.has(url.hostname) || !isRedirectablePath(url.pathname)) {
+    clearWatchdog(details.tabId);
+    activeRedirects.delete(details.tabId);
+    return {};
+  }
+
+  if (breakerOpen(details.tabId)) {
+    clearWatchdog(details.tabId);
+    activeRedirects.delete(details.tabId);
+    return {};
+  }
+
+  const origin = pickInitialInstance();
+
+  if (!origin) {
+    clearWatchdog(details.tabId);
+    activeRedirects.delete(details.tabId);
+    return {};
+  }
+
+  const path = url.pathname + stripTrackingParams(url.search);
+
+  // A new X interception on this tab supersedes whatever the tab was
+  // doing before; clear any watchdog left over from that prior attempt
+  // so it can't fire later and act on this new record instead.
+  clearWatchdog(details.tabId);
+  activeRedirects.set(details.tabId, {
+    path: path,
+    tried: [origin],
+    timer: null,
+    switching: false,
+    startedAt: Date.now(),
+  });
+  noteRedirect(details.tabId);
+  armWatchdog(details.tabId, origin);
+
+  return { redirectUrl: origin + path };
+}
 
 // ============================================================
 // Learn from the outcome of the user's real navigation
