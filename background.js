@@ -1074,6 +1074,12 @@ browser.runtime.onMessage.addListener(async (message) => {
 // Path and host handling
 // ============================================================
 
+// Bot checks such as wisteria redirect to their own page under /.well-known/
+// (no Nitter route lives there) with the real path in a query parameter.
+function isBotCheckPath(pathname) {
+  return pathname.startsWith("/.well-known/");
+}
+
 function isXOnlySurface(pathname) {
   return UNSUPPORTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(prefix + "/"),
@@ -1531,8 +1537,11 @@ async function switchInstance(
     }
 
     // Use the tab's live path, not record.path: the instance may have
-    // redirected the user to a different path before failing.
-    livePath = currentUrl.pathname + currentUrl.search;
+    // redirected the user to a different path before failing. A bot check's
+    // own page is the exception: fall back to the page the user asked for.
+    livePath = isBotCheckPath(currentUrl.pathname)
+      ? record.path
+      : currentUrl.pathname + currentUrl.search;
   }
 
   clearWatchdog(tabId);
@@ -1627,8 +1636,11 @@ browser.webRequest.onBeforeRequest.addListener(
       // actually landed -- an in-Nitter link click or a self-redirect
       // moves the tab to a new path, and a hang/failure from here on
       // must fall back to *this* path, not the one that first created
-      // the record.
-      record.path = url.pathname + url.search;
+      // the record. A bot check's own /.well-known/ page is not content and
+      // must never be carried to the next instance.
+      if (!isBotCheckPath(url.pathname)) {
+        record.path = url.pathname + url.search;
+      }
 
       if (!record.tried.includes(origin)) {
         record.tried.push(origin);

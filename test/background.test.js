@@ -1854,3 +1854,24 @@ test("pausing stops redirects and fallback tracking, survives a restart, and res
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
     assert.ok(redirect.redirectUrl, "resuming redirects again");
 });
+
+test("fallback from a bot check's own /.well-known/ page carries the page the user asked for", async () => {
+    const origin = "https://ruf.st";
+    const check = origin + "/.well-known/wisteria/forward_auth/challenge?redirect_uri=/NASA";
+    const bg2 = load(undefined, undefined, undefined, { now: 0, executeScript: async () => ["unknown"] });
+    const html = [{ name: "Content-Type", value: "text/html" }];
+
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: origin + "/NASA" });
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: check });
+    assert.equal(bg2.getActiveRedirects().get(1).path, "/NASA", "the bot check's path must not replace the real one");
+
+    bg2.setTab(check, "complete");
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, requestId: "r1", url: check, statusCode: 200, responseHeaders: html });
+    await bg2.advance(UNKNOWN_GRACE);
+
+    const updates = bg2.getTabUpdateCalls();
+    assert.ok(updates.length > 0, "fell back to another instance");
+    const next = new URL(updates[updates.length - 1].url);
+    assert.notEqual(next.origin, origin);
+    assert.equal(next.pathname + next.search, "/NASA");
+});
