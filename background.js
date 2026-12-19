@@ -1631,16 +1631,18 @@ async function switchInstance(
   console.log(`[Twitter → Nitter] ${origin} ${reason}; trying ${next}.`);
 
   record.tried.push(next);
+  shownInstances.set(tabId, { path: livePath, tried: record.tried });
   record.switching = false;
   armWatchdog(tabId, next);
 
   browser.tabs.update(tabId, { url: next + livePath }).catch(() => {});
 }
 
-// Instances already shown for the page a tab is on, by tab: { path, tried }, so
-// repeated "Open this page on another site" clicks walk through the list instead of
-// bouncing between the top two.
-const manualSwitches = new Map();
+// Instances already used for the page a tab is on, by tab: { path, tried }, so
+// "Open this page on another site" walks through the list instead of bouncing
+// between the top two or returning to one that automatic fallback gave up on.
+// tried is the same array as the attempt's own, so later hops count as well.
+const shownInstances = new Map();
 
 // The popup's "Open this page on another site" button. The instance left behind isn't
 // demoted: the page may have loaded fine and only lacked something the user
@@ -1666,7 +1668,7 @@ function tryAnotherInstance(tab) {
     path = attempt.path;
   }
 
-  const previous = manualSwitches.get(tab.id);
+  const previous = shownInstances.get(tab.id);
   let tried = previous && previous.path === path ? previous.tried : [];
 
   if (!tried.includes(origin)) {
@@ -1688,13 +1690,11 @@ function tryAnotherInstance(tab) {
   }
 
   tried.push(next);
-  manualSwitches.set(tab.id, { path, tried });
+  shownInstances.set(tab.id, { path, tried });
   clearWatchdog(tab.id);
   parkedRedirects.delete(tab.id);
 
   if (!redirectsPaused) {
-    // Shares the tried array with manualSwitches on purpose: an instance that
-    // automatic fallback goes through after this click counts as tried too.
     activeRedirects.set(tab.id, {
       path,
       tried,
@@ -2179,6 +2179,6 @@ browser.tabs.onRemoved.addListener((tabId) => {
   clearWatchdog(tabId);
   activeRedirects.delete(tabId);
   parkedRedirects.delete(tabId);
-  manualSwitches.delete(tabId);
+  shownInstances.delete(tabId);
   loopGuard.delete(tabId);
 });

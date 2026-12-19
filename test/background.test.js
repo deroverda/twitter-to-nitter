@@ -2032,3 +2032,19 @@ test("a Nitter tab that loads before the stored pause is read is not moved while
     await flushMicrotasks();
     assert.equal(bg2.getTabUpdateCalls().length, 0, "tab moved while paused");
 });
+
+for (const finished of [true, false]) test(`tryAnother skips an instance automatic fallback timed out on (${finished ? "page loaded" : "still loading"})`, async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const a = bg2.getRankedTopTier()[0];
+    bg2.setTab(a + "/jack", "loading");
+    bg2.followListener({ type: "main_frame", tabId: 1, url: a + "/jack", requestId: "r1" });
+    await bg2.advance(bg2.NAV_TIMEOUT_MS);
+    await flushMicrotasks();
+    const b = new URL(bg2.getTabUpdateCalls().at(-1).url).origin;
+    bg2.followListener({ type: "main_frame", tabId: 1, url: b + "/jack", requestId: "r2" });
+    bg2.setTab(b + "/jack", "complete");
+    if (finished) await bg2.onCompleted({ type: "main_frame", tabId: 1, url: b + "/jack", requestId: "r2", statusCode: 200, responseHeaders: [{ name: "content-type", value: "text/html" }] });
+    await bg2.sendMessage({ type: "tryAnother" });
+    assert.notEqual(new URL(bg2.getTabUpdateCalls().at(-1).url).origin, a, "back to the one that timed out");
+});
