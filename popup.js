@@ -21,31 +21,31 @@ async function render() {
     document.getElementById("pausedNote").hidden = !redirectsPaused;
 
     if (currentOrigin && currentOrigin === preferredInstance) {
-        statusEl.textContent = `Preferring ${domainOf(currentOrigin)}.`;
-        actionEl.textContent = "Stop preferring this instance";
+        statusEl.textContent = `Future links open on ${domainOf(currentOrigin)} when it's working.`;
+        actionEl.textContent = "Let the extension choose the site";
         actionEl.onclick = async () => {
             await browser.runtime.sendMessage({ type: "clearPreferred" });
             render();
         };
     } else if (currentOrigin) {
         statusEl.textContent = preferredInstance
-            ? `You're on ${domainOf(currentOrigin)}. Currently preferring ${domainOf(preferredInstance)}.`
-            : `You're on ${domainOf(currentOrigin)}. No preference set.`;
-        actionEl.textContent = "Keep using this instance";
+            ? `You're on ${domainOf(currentOrigin)}. Future links open on ${domainOf(preferredInstance)} when it's working.`
+            : `You're on ${domainOf(currentOrigin)}.`;
+        actionEl.textContent = "Open future links on this site";
         actionEl.onclick = async () => {
             await browser.runtime.sendMessage({ type: "setPreferred", origin: currentOrigin });
             render();
         };
     } else if (preferredInstance) {
-        statusEl.textContent = `Preferring ${domainOf(preferredInstance)}.`;
-        actionEl.textContent = "Clear preference";
+        statusEl.textContent = `Future links open on ${domainOf(preferredInstance)} when it's working.`;
+        actionEl.textContent = "Let the extension choose the site";
         actionEl.onclick = async () => {
             await browser.runtime.sendMessage({ type: "clearPreferred" });
             render();
         };
     } else {
-        statusEl.textContent = "No preferred instance set. Open a Nitter page to set one.";
-        actionEl.textContent = "Keep using this instance";
+        statusEl.textContent = "Open a Nitter page to choose a site for future links.";
+        actionEl.textContent = "Open future links on this site";
         actionEl.onclick = null;
     }
 

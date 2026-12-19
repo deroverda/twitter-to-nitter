@@ -1631,11 +1631,11 @@ async function switchInstance(
 }
 
 // Instances already shown for the page a tab is on, by tab: { path, tried }, so
-// repeated "Try another instance" clicks walk through the list instead of
+// repeated "Open this page on another site" clicks walk through the list instead of
 // bouncing between the top two.
 const manualSwitches = new Map();
 
-// The popup's "Try another instance" button. The instance left behind isn't
+// The popup's "Open this page on another site" button. The instance left behind isn't
 // demoted: the page may have loaded fine and only lacked something the user
 // wanted. Returns false when there is nowhere to go, or when the tab is on a
 // bot check's own page and the page the user asked for isn't known.

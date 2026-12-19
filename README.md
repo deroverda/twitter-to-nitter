@@ -40,9 +40,9 @@ When you open an X/Twitter link:
 2. The instance is selected from a locally cached ranking, refreshed in the background.
 3. If the instance is rate limited, blocked, unreachable, or shows an error page, the extension falls back to the next candidate.
 
-**Preferred instance:** Click the toolbar icon while on a Nitter page to prefer that instance for future fresh redirects. This is useful because per-instance settings and capabilities such as RSS and NSFW support do not follow automatic switches, and the health ranking cannot know your preferences. If the preferred instance fails, normal fallback still applies, and the preference remains set for when it recovers.
+**Preferred instance:** Click the toolbar icon while on a Nitter page, then "Open future links on this site", to prefer that instance for future fresh redirects. "Let the extension choose the site" undoes it. This is useful because per-instance settings and capabilities such as RSS and NSFW support do not follow automatic switches, and the health ranking cannot know your preferences. If the preferred instance fails, normal fallback still applies, and the preference remains set for when it recovers.
 
-**Try another instance:** If a page opens but lacks something you need, such as NSFW posts, click "Try another instance" in the same popup. The page you are on opens on the next instance, and each further click moves on to one you have not seen yet for that page. When you find one that works, you can set it as your preferred instance.
+**Another site for this page:** If a page opens but lacks something you need, such as NSFW posts, click "Open this page on another site" in the same popup. The page you are on opens on the next instance, and each further click moves on to one you have not seen yet for that page. When you find one that works, you can set it as your preferred instance.
 
 **Pause:** The "Redirect to Nitter" switch in the same popup turns redirects off and on. While it is off, X and Nitter pages open as they are, with no automatic switching, and the toolbar icon shows an "OFF" badge. The setting stays until you switch it back on.
 
