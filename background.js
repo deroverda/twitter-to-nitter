@@ -970,6 +970,8 @@ async function init() {
     if (stored && stored[PAUSED_KEY] === true) {
       redirectsPaused = true;
       showPausedBadge();
+      // A Nitter tab restored at startup can be tracked before this read.
+      dropAllAttempts();
     }
 
     // Merge into whatever localHealth already holds rather than resetting
@@ -1053,11 +1055,7 @@ browser.runtime.onMessage.addListener(async (message) => {
     showPausedBadge();
 
     if (redirectsPaused) {
-      for (const tabId of activeRedirects.keys()) {
-        clearWatchdog(tabId);
-      }
-      activeRedirects.clear();
-      parkedRedirects.clear();
+      dropAllAttempts();
       browser.storage.local.set({ [PAUSED_KEY]: true }).catch(() => {});
     } else {
       browser.storage.local.remove(PAUSED_KEY).catch(() => {});
@@ -1327,6 +1325,15 @@ function sameAttempt(record, origin, requestId) {
   return Boolean(
     record && record.currentOrigin === origin && record.requestId === requestId,
   );
+}
+
+// Pausing: nothing already in flight may move a tab afterwards.
+function dropAllAttempts() {
+  for (const tabId of activeRedirects.keys()) {
+    clearWatchdog(tabId);
+  }
+  activeRedirects.clear();
+  parkedRedirects.clear();
 }
 
 function clearWatchdog(tabId) {

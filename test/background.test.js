@@ -2021,3 +2021,14 @@ test("fallback from nitter.click's click check drops its one-time __galadriel an
     assert.notEqual(next.origin, origin);
     assert.equal(next.pathname + next.search, "/search?q=musk");
 });
+
+test("a Nitter tab that loads before the stored pause is read is not moved while paused", async () => {
+    const bg2 = load(undefined, undefined, undefined, { initialStorage: { redirectsPaused: true } });
+    const origin = bg2.SEED_INSTANCES[0];
+    bg2.followListener({ type: "main_frame", tabId: 5, url: origin + "/NASA", requestId: "r1" });
+    await flushMicrotasks();
+    assert.equal(bg2.getBadgeText(), "OFF");
+    bg2.onErrorOccurred({ type: "main_frame", tabId: 5, url: origin + "/NASA", requestId: "r1", error: "NS_ERROR_UNKNOWN_HOST" });
+    await flushMicrotasks();
+    assert.equal(bg2.getTabUpdateCalls().length, 0, "tab moved while paused");
+});
