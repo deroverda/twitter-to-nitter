@@ -49,6 +49,18 @@ async function render() {
         actionEl.onclick = null;
     }
 
+    const tryAnotherEl = document.getElementById("tryAnother");
+    tryAnotherEl.hidden = !currentOrigin;
+    tryAnotherEl.onclick = async () => {
+        const { switched } = await browser.runtime.sendMessage({ type: "tryAnother" });
+
+        if (switched) {
+            window.close();
+        } else {
+            statusEl.textContent = "Can't switch from this page. Open the link again.";
+        }
+    };
+
     // A preference only ever wins while the instance is still healthy (see
     // pickInitialInstance in background.js); it can silently stop applying
     // without the popup itself knowing, so nothing here claims it's guaranteed

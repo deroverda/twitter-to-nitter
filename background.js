@@ -1073,6 +1073,15 @@ browser.runtime.onMessage.addListener(async (message) => {
     return { preferredInstance };
   }
 
+  if (message.type === "tryAnother") {
+    const [tab] = await browser.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+
+    return { switched: Boolean(tab && tab.url) && tryAnotherInstance(tab) };
+  }
+
   return undefined;
 });
 
@@ -1189,7 +1198,7 @@ function noteRedirect(tabId) {
 
 const activeRedirects = new Map();
 
-// Attempts that stopped at a bot check, by tab: { origin, tried, startedAt,
+// Attempts that stopped at a bot check, by tab: { origin, path, tried, startedAt,
 // parkedAt }. Once the check passes the instance loads the page again, and the
 // attempt resumes from here instead of starting over with an empty tried list,
 // which made fallback cycle through the same failing instances.
@@ -1621,6 +1630,79 @@ async function switchInstance(
   browser.tabs.update(tabId, { url: next + livePath }).catch(() => {});
 }
 
+// Instances already shown for the page a tab is on, by tab: { path, tried }, so
+// repeated "Try another instance" clicks walk through the list instead of
+// bouncing between the top two.
+const manualSwitches = new Map();
+
+// The popup's "Try another instance" button. The instance left behind isn't
+// demoted: the page may have loaded fine and only lacked something the user
+// wanted. Returns false when there is nowhere to go, or when the tab is on a
+// bot check's own page and the page the user asked for isn't known.
+function tryAnotherInstance(tab) {
+  const origin = originOf(tab.url);
+
+  if (!origin) {
+    return false;
+  }
+
+  const url = new URL(tab.url);
+  let path = carriedPath(url);
+
+  if (isBotCheckPath(url.pathname)) {
+    const attempt = activeRedirects.get(tab.id) || parkedRedirects.get(tab.id);
+
+    if (!attempt) {
+      return false;
+    }
+
+    path = attempt.path;
+  }
+
+  const previous = manualSwitches.get(tab.id);
+  let tried = previous && previous.path === path ? previous.tried : [];
+
+  if (!tried.includes(origin)) {
+    tried.push(origin);
+  }
+
+  let next = rankedTopTier.find((candidate) => !tried.includes(candidate));
+
+  if (!next) {
+    // Every good instance has been shown; start the round again.
+    tried = [origin];
+    next =
+      rankedTopTier.find((candidate) => candidate !== origin) ||
+      pickInstance(tried);
+  }
+
+  if (!next) {
+    return false;
+  }
+
+  tried.push(next);
+  manualSwitches.set(tab.id, { path, tried });
+  clearWatchdog(tab.id);
+  parkedRedirects.delete(tab.id);
+
+  if (!redirectsPaused) {
+    // Shares the tried array with manualSwitches on purpose: an instance that
+    // automatic fallback goes through after this click counts as tried too.
+    activeRedirects.set(tab.id, {
+      path,
+      tried,
+      timer: null,
+      switching: false,
+      startedAt: Date.now(),
+    });
+    armWatchdog(tab.id, next);
+  }
+
+  browser.tabs.update(tab.id, { url: next + path }).catch(() => {});
+
+  return true;
+}
+
 // Fires for every main_frame request to a permitted instance.
 //
 // If an attempt is already in flight for this tab, this request continues it:
@@ -1833,6 +1915,7 @@ async function actOnVerdict(details, origin, failure, graceOver) {
       recordLocal(origin, "BROKEN", "busy");
       parkedRedirects.set(tabId, {
         origin,
+        path: record.path,
         tried: record.tried,
         startedAt: record.startedAt,
         parkedAt: Date.now(),
@@ -2089,5 +2172,6 @@ browser.tabs.onRemoved.addListener((tabId) => {
   clearWatchdog(tabId);
   activeRedirects.delete(tabId);
   parkedRedirects.delete(tabId);
+  manualSwitches.delete(tabId);
   loopGuard.delete(tabId);
 });

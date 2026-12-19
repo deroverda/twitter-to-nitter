@@ -122,7 +122,7 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
             tabs: {
                 onRemoved: listener,
                 get: options.tabsGet || (async () => ({ url: tabState.url, status: tabState.status })),
-                query: async () => [{ url: tabState.url, status: tabState.status }],
+                query: async () => [{ id: 1, url: tabState.url, status: tabState.status }],
                 update: async (tabId, opts) => {
                     tabsUpdateCalls.push({ tabId, ...opts });
                     return {};
@@ -1873,6 +1873,99 @@ test("pausing stops redirects and fallback tracking, survives a restart, and res
     assert.equal(bg2.getBadgeText(), "");
     const redirect = bg2.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" });
     assert.ok(redirect.redirectUrl, "resuming redirects again");
+});
+
+test("tryAnother walks through the healthy instances for one page, then starts again", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const all = [...bg2.getRankedTopTier()];
+    const seen = [all[0]];
+
+    for (let i = 1; i < all.length; i++) {
+        bg2.setTab(seen.at(-1) + "/jack/status/20", "complete");
+        assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, true);
+        const { tabId, url } = bg2.getTabUpdateCalls().at(-1);
+        assert.equal(tabId, 1);
+        assert.equal(new URL(url).pathname, "/jack/status/20", "the same page opens");
+        seen.push(new URL(url).origin);
+    }
+
+    assert.deepStrictEqual([...seen].sort(), [...all].sort(), "every instance shown once");
+    assert.deepStrictEqual({ ...bg2.getLocalHealth() }, {}, "leaving an instance by hand doesn't demote it");
+
+    bg2.setTab(seen.at(-1) + "/jack/status/20", "complete");
+    await bg2.sendMessage({ type: "tryAnother" });
+    assert.notEqual(new URL(bg2.getTabUpdateCalls().at(-1).url).origin, seen.at(-1), "a new round never reopens the current instance");
+});
+
+test("tryAnother's target falls back automatically, skipping instances already shown", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const [first] = bg2.getRankedTopTier();
+
+    bg2.setTab(first + "/jack", "complete");
+    await bg2.sendMessage({ type: "tryAnother" });
+    const second = new URL(bg2.getTabUpdateCalls().at(-1).url).origin;
+
+    bg2.followListener({ type: "main_frame", tabId: 1, url: second + "/jack", requestId: "r1" });
+    bg2.onErrorOccurred({ type: "main_frame", tabId: 1, url: second + "/jack", requestId: "r1", error: "NS_ERROR_UNKNOWN_HOST" });
+    await flushMicrotasks();
+    const third = new URL(bg2.getTabUpdateCalls().at(-1).url).origin;
+    assert.ok(![first, second].includes(third));
+
+    bg2.setTab(third + "/jack", "complete");
+    await bg2.sendMessage({ type: "tryAnother" });
+    const fourth = new URL(bg2.getTabUpdateCalls().at(-1).url).origin;
+    assert.ok(![first, second, third].includes(fourth), "the automatic hop counts as shown");
+});
+
+test("tryAnother works while paused without tracking the tab", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    await bg2.sendMessage({ type: "setPaused", paused: true });
+
+    bg2.setTab(bg2.SEED_INSTANCES[0] + "/jack", "complete");
+    assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, true);
+    assert.equal(bg2.getTabUpdateCalls().length, 1);
+    assert.equal(bg2.getActiveRedirects().size, 0);
+    assert.equal(bg2.pendingTimerCount(), 0);
+});
+
+test("tryAnother carries the requested page off a bot check, and stays put when it can't", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const origin = bg2.SEED_INSTANCES[0];
+    const check = origin + "/.well-known/wisteria/check?to=%2Fjack";
+
+    bg2.setTab(check, "complete");
+    assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, false, "requested page unknown");
+
+    bg2.followListener({ type: "main_frame", tabId: 1, url: origin + "/jack", requestId: "r1" });
+    bg2.followListener({ type: "main_frame", tabId: 1, url: check, requestId: "r1" });
+    assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, true);
+    assert.equal(new URL(bg2.getTabUpdateCalls().at(-1).url).pathname, "/jack");
+
+    bg2.setTab("https://example.com/", "complete");
+    assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, false, "not a Nitter page");
+});
+
+test("tryAnother carries the requested page off a bot check that parked the attempt", async () => {
+    const bg2 = load(undefined, undefined, undefined, { executeScript: async () => ["challenge"] });
+    await flushMicrotasks();
+    const origin = bg2.SEED_INSTANCES[0];
+    const check = origin + "/.well-known/wisteria/check";
+
+    bg2.setTab(check, "complete");
+    bg2.followListener({ type: "main_frame", tabId: 1, url: origin + "/jack", requestId: "r1" });
+    bg2.followListener({ type: "main_frame", tabId: 1, url: check, requestId: "r1" });
+    await bg2.onCompleted({
+        type: "main_frame", tabId: 1, url: check, requestId: "r1", statusCode: 200,
+        responseHeaders: [{ name: "content-type", value: "text/html" }]
+    });
+    assert.equal(bg2.getActiveRedirects().size, 0, "attempt parked");
+
+    assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, true);
+    assert.equal(new URL(bg2.getTabUpdateCalls().at(-1).url).pathname, "/jack");
 });
 
 test("an X page loading before the stored pause is read still stays on X", async () => {
