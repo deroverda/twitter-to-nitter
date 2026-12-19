@@ -2048,3 +2048,21 @@ for (const finished of [true, false]) test(`tryAnother skips an instance automat
     await bg2.sendMessage({ type: "tryAnother" });
     assert.notEqual(new URL(bg2.getTabUpdateCalls().at(-1).url).origin, a, "back to the one that timed out");
 });
+
+test("an attempt that resumes at a bot check's own address keeps the requested page", async () => {
+    const bg2 = load(undefined, undefined, undefined, { executeScript: async () => ["challenge"] });
+    await flushMicrotasks();
+    const origin = bg2.SEED_INSTANCES[0];
+    const check = origin + "/.well-known/wisteria/check";
+
+    bg2.setTab(check, "complete");
+    bg2.followListener({ type: "main_frame", tabId: 1, url: origin + "/jack", requestId: "r1" });
+    bg2.followListener({ type: "main_frame", tabId: 1, url: check, requestId: "r1" });
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, url: check, requestId: "r1", statusCode: 200, responseHeaders: [{ name: "content-type", value: "text/html" }] });
+    bg2.followListener({ type: "main_frame", tabId: 1, url: check, requestId: "r2" });
+    assert.equal(bg2.getActiveRedirects().get(1).path, "/jack");
+
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, url: check, requestId: "r2", statusCode: 200, responseHeaders: [{ name: "content-type", value: "text/html" }] });
+    bg2.followListener({ type: "main_frame", tabId: 1, url: origin + "/other", requestId: "r3" });
+    assert.equal(bg2.getActiveRedirects().get(1).path, "/other", "a real page opened meanwhile wins");
+});

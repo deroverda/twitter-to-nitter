@@ -1776,7 +1776,11 @@ browser.webRequest.onBeforeRequest.addListener(
     // Resuming after a bot check keeps the tried list, and the time spent on
     // the check doesn't count against MAX_FALLBACK_MS.
     activeRedirects.set(details.tabId, {
-      path: carriedPath(url),
+      // A check can reload its own address first; keep the page it stands for.
+      path:
+        resumes && isBotCheckPath(url.pathname)
+          ? parked.path
+          : carriedPath(url),
       tried: resumes ? parked.tried : [origin],
       timer: null,
       switching: false,
