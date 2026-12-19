@@ -1087,10 +1087,11 @@ browser.runtime.onMessage.addListener(async (message) => {
 // Path and host handling
 // ============================================================
 
-// Bot checks such as wisteria redirect to their own page under /.well-known/
-// (no Nitter route lives there) with the real path in a query parameter.
+// Bot checks redirect to their own page with the real path in a query
+// parameter: wisteria under /.well-known/, Gandalf under /.gandalf/, Anubis
+// under /.within.website/. No Nitter route starts with a dot.
 function isBotCheckPath(pathname) {
-  return pathname.startsWith("/.well-known/");
+  return pathname.startsWith("/.");
 }
 
 function isXOnlySurface(pathname) {
@@ -1753,7 +1754,7 @@ browser.webRequest.onBeforeRequest.addListener(
       // actually landed -- an in-Nitter link click or a self-redirect
       // moves the tab to a new path, and a hang/failure from here on
       // must fall back to *this* path, not the one that first created
-      // the record. A bot check's own /.well-known/ page is not content and
+      // the record. A bot check's own page is not content and
       // must never be carried to the next instance.
       if (!isBotCheckPath(url.pathname)) {
         record.path = carriedPath(url);

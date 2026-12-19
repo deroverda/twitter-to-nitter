@@ -2066,3 +2066,23 @@ test("an attempt that resumes at a bot check's own address keeps the requested p
     bg2.followListener({ type: "main_frame", tabId: 1, url: origin + "/other", requestId: "r3" });
     assert.equal(bg2.getActiveRedirects().get(1).path, "/other", "a real page opened meanwhile wins");
 });
+
+for (const check of ["/.well-known/wisteria/check?to=%2Fjack", "/.gandalf/check?gandalf_id=1&gandalf_redir=%2Fjack", "/.within.website/x/cmd/anubis/api/pass-challenge?redir=%2Fjack"]) {
+    test(`a bot check's own page is never carried to the next instance: ${check.split("?")[0]}`, async () => {
+        const bg2 = load();
+        await flushMicrotasks();
+        const origin = bg2.SEED_INSTANCES[0];
+
+        bg2.followListener({ type: "main_frame", tabId: 1, url: origin + "/jack", requestId: "r1" });
+        bg2.followListener({ type: "main_frame", tabId: 1, url: origin + check, requestId: "r1" });
+        bg2.setTab(origin + check, "complete");
+        await bg2.sendMessage({ type: "tryAnother" });
+        assert.equal(new URL(bg2.getTabUpdateCalls().at(-1).url).pathname, "/jack");
+
+        const next = new URL(bg2.getTabUpdateCalls().at(-1).url).origin;
+        bg2.followListener({ type: "main_frame", tabId: 1, url: next + check, requestId: "r2" });
+        bg2.onErrorOccurred({ type: "main_frame", tabId: 1, url: next + check, requestId: "r2", error: "NS_ERROR_UNKNOWN_HOST" });
+        await flushMicrotasks();
+        assert.equal(new URL(bg2.getTabUpdateCalls().at(-1).url).pathname, "/jack", "automatic fallback");
+    });
+}
