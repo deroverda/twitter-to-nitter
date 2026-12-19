@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Twitter/X to Nitter",
-  "version": "1.8.5",
+  "version": "1.8.6",
   "description": "Redirect Twitter/X pages to a working Nitter frontend.",
   "icons": {
     "32": "icon-32.png",
