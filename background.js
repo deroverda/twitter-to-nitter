@@ -1089,7 +1089,8 @@ browser.runtime.onMessage.addListener(async (message) => {
 
 // Bot checks redirect to their own page with the real path in a query
 // parameter: wisteria under /.well-known/, Gandalf under /.gandalf/, Anubis
-// under /.within.website/. No Nitter route starts with a dot.
+// under /.within.website/. Nitter's own dot paths are only debug pages
+// (/.health, /.sessions).
 function isBotCheckPath(pathname) {
   return pathname.startsWith("/.");
 }
