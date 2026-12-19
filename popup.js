@@ -45,7 +45,6 @@ async function render() {
         };
     } else {
         statusEl.textContent = "Open a Nitter page to choose a site for future links.";
-        actionEl.textContent = "Open future links on this site";
         actionEl.onclick = null;
     }
 
@@ -65,7 +64,8 @@ async function render() {
     // pickInitialInstance in background.js); it can silently stop applying
     // without the popup itself knowing, so nothing here claims it's guaranteed
     // to be honored on the next redirect.
-    actionEl.disabled = !actionEl.onclick;
+    actionEl.disabled = false;
+    actionEl.hidden = !actionEl.onclick;
 }
 
 render();

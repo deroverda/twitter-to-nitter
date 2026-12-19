@@ -44,7 +44,7 @@ When you open an X/Twitter link:
 
 **Another site for this page:** If a page opens but lacks something you need, such as NSFW posts, click "Open this page on another site" in the same popup. The page you are on opens on the next instance, and each further click moves on to one you have not seen yet for that page. When you find one that works, you can set it as your preferred instance.
 
-**Pause:** The "Redirect to Nitter" switch in the same popup turns redirects off and on. While it is off, X and Nitter pages open as they are, with no automatic switching, and the toolbar icon shows an "OFF" badge. The setting stays until you switch it back on.
+**Pause:** The "Redirect X links to Nitter" switch in the same popup turns redirects off and on. While it is off, X and Nitter pages open as they are, with no automatic switching, and the toolbar icon shows an "OFF" badge. The setting stays until you switch it back on.
 
 ### Instance selection
 
