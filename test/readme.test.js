@@ -52,7 +52,7 @@ test("README's permitted list matches the instances in manifest.json", () => {
         .filter((name) => name !== "manifest.json" && name !== "nitter.mizuki.st");
     const permitted = JSON.parse(read("manifest.json")).permissions
         .filter((perm) => /^https:\/\/[^/]+\/\*$/.test(perm))
-        .map((perm) => new URL(perm.replace("*", "")).hostname);
+        .map((perm) => new URL(perm.slice(0, -1)).hostname);
 
     assert.deepEqual([...new Set([...readmeSeedHosts(), ...named])].sort(), permitted.sort());
 });
