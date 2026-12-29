@@ -32,7 +32,7 @@ const EXPORTS = [
     "pickInitialInstance", "templateMismatchTripped", "NAV_TIMEOUT_MS",
     "NAV_STREAM_TIMEOUT_MS", "MAX_FALLBACK_MS", "readBoundedJSON", "STATUS_MAX_BODY_BYTES",
     "locallyBroken", "failureTTL", "FAILURE_BASE_TTL_MS", "FAILURE_STRIKE_WINDOW_MS",
-    "FAILURE_MAX_STRIKES", "stripTrackingParams", "carriedPath"
+    "stripTrackingParams", "carriedPath"
 ];
 
 // A controllable fake clock and timer queue, so watchdog/switchInstance tests
@@ -41,7 +41,6 @@ const EXPORTS = [
 // test calls advance().
 function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
     const noop = () => {};
-    const listener = { addListener: noop, removeListener: noop, hasListener: () => false };
 
     // background.js registers two separate onBeforeRequest listeners on the
     // same event; capture both in registration order so tests can drive the
@@ -61,7 +60,9 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
     const onCompletedBox = {};
     const onErrorBox = {};
     const onResponseStartedBox = {};
+    const onBeforeRedirectBox = {};
     const onMessageBox = {};
+    const onRemovedBox = {};
 
     let clockValue = typeof options.now === "number" ? options.now : Date.now();
     let timerId = 1;
@@ -117,10 +118,11 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
                 onBeforeRequest: trackingListener,
                 onCompleted: captureListener(onCompletedBox),
                 onErrorOccurred: captureListener(onErrorBox),
-                onResponseStarted: captureListener(onResponseStartedBox)
+                onResponseStarted: captureListener(onResponseStartedBox),
+                onBeforeRedirect: captureListener(onBeforeRedirectBox)
             },
             tabs: {
-                onRemoved: listener,
+                onRemoved: captureListener(onRemovedBox),
                 get: options.tabsGet || (async () => ({ url: tabState.url, status: tabState.status })),
                 query: async () => [{ id: 1, url: tabState.url, status: tabState.status }],
                 update: async (tabId, opts) => {
@@ -185,7 +187,9 @@ function load(manifestOverride, fetchOverride, randomOverride, options = {}) {
         },
         onErrorOccurred: (details) => onErrorBox.fn(details),
         onResponseStarted: (details) => onResponseStartedBox.fn(details),
+        onBeforeRedirect: (details) => onBeforeRedirectBox.fn(details),
         sendMessage: (message) => onMessageBox.fn(message),
+        onRemoved: (tabId) => onRemovedBox.fn(tabId),
         advance,
         setTab: (url, status) => { tabState.url = url; tabState.status = status || "loading"; },
         getTabUpdateCalls: () => tabsUpdateCalls,
@@ -237,12 +241,15 @@ test("parseStatus keeps only permitted hosts, rejects junk", () => {
         hosts: [
             { domain: "nitter.xitter.cc", healthy: true, points: 68, ping_avg: 700 },
             { domain: "nitter.click", healthy: false, points: 40, ping_avg: 1200, is_bad_host: true },
+            { domain: "ruf.st", healthy: "false", points: 40 },
             { domain: "not.permitted.example", healthy: true, points: 99 }
         ]
     });
-    assert.deepEqual(Object.keys(parsed).sort(), ["nitter.click", "nitter.xitter.cc"]);
+    assert.deepEqual(Object.keys(parsed).sort(), ["nitter.click", "nitter.xitter.cc", "ruf.st"]);
     assert.equal(parsed["nitter.xitter.cc"].healthy, true);
     assert.equal(parsed["nitter.xitter.cc"].points, 68);
+    assert.equal(parsed["nitter.click"].healthy, false);
+    assert.equal(parsed["ruf.st"].healthy, false, "only a real true counts as healthy");
     assert.equal(parsed["nitter.click"].isBadHost, true);
 
     assert.equal(bg.parseStatus({}), null);
@@ -462,7 +469,9 @@ test("isDefinitiveNetworkFailure only matches genuine network-level errors", () 
     }
 });
 
-test("loop breaker tolerates rapid legitimate clicks and self-clears quickly", () => {
+test("loop breaker tolerates rapid legitimate clicks and self-clears after 10 seconds", async () => {
+    const bg = load();
+    await flushMicrotasks();
     const tabId = 9191;
     assert.equal(bg.breakerOpen(tabId), false);
 
@@ -473,6 +482,11 @@ test("loop breaker tolerates rapid legitimate clicks and self-clears quickly", (
 
     bg.noteRedirect(tabId);
     assert.equal(bg.breakerOpen(tabId), true, "a 7th interception in the same window should trip it");
+    assert.deepEqual({ ...bg.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" }) }, {});
+
+    await bg.advance(10001);
+    assert.equal(bg.breakerOpen(tabId), false);
+    assert.ok(bg.interceptListener({ type: "main_frame", tabId, url: "https://x.com/jack" }).redirectUrl);
 });
 
 test("refreshStatus rejects an oversized response before parsing it", async () => {
@@ -777,7 +791,7 @@ test("repeat failures escalate the demotion, and a success clears the accumulate
     }
     assert.equal(
         bg2.failureTTL(bg2.getLocalHealth()[origin]),
-        bg2.FAILURE_MAX_STRIKES * base,
+        4 * base,
         "escalation is capped -- a flapping instance must not be benched indefinitely"
     );
 
@@ -887,7 +901,7 @@ test("a fleet-wide template change never cascades into demoting the fleet", asyn
             now: 0,
             executeScript: async () => ["unknown"]
         });
-        const fleet = bg2.SEED_INSTANCES.slice(0, 5);
+        const fleet = [...bg2.PERMITTED_ORIGINS].slice(0, 5);
         let request = 0;
 
         for (const origin of fleet) {
@@ -900,7 +914,7 @@ test("a fleet-wide template change never cascades into demoting the fleet", asyn
             }
         }
 
-        // Spread into a host-realm array: SEED_INSTANCES comes from the vm
+        // Spread into a host-realm array: PERMITTED_ORIGINS comes from the vm
         // context, and deepStrictEqual compares prototypes, so a vm-realm
         // array never matches a literal here even when the contents agree.
         return [...fleet.filter(origin => bg2.locallyBroken(origin, 0))];
@@ -1009,6 +1023,63 @@ test("watchdog still falls back when the tab finished loading the very instance 
     await bg2.advance(bg2.NAV_TIMEOUT_MS);
 
     assert.equal(bg2.getTabUpdateCalls().length, 1, "the same origin is not a tab that moved away");
+});
+
+test("a slow outside site reached through a Nitter link is not pulled back", async () => {
+    const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
+    const tabId = 6104;
+    const url = bg2.SEED_INSTANCES[0] + "/t.co/abc";
+
+    bg2.followListener({ type: "main_frame", tabId, url, requestId: "r1" });
+    bg2.onBeforeRedirect({ type: "main_frame", tabId, url, requestId: "r1", redirectUrl: "https://outside.example/" });
+    bg2.setTab(undefined, "loading");
+    await bg2.advance(bg2.NAV_TIMEOUT_MS);
+
+    assert.equal(bg2.getTabUpdateCalls().length, 0);
+    assert.equal(bg2.getActiveRedirects().has(tabId), false);
+});
+
+test("a redirect to another Nitter page keeps its fallback", async () => {
+    const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
+    const tabId = 6105;
+    const [first, second] = bg2.SEED_INSTANCES;
+    const url = first + "/jack";
+
+    bg2.followListener({ type: "main_frame", tabId, url, requestId: "r1" });
+    bg2.onBeforeRedirect({ type: "main_frame", tabId, url, requestId: "r1", redirectUrl: second + "/jack" });
+    bg2.setTab(undefined, "loading");
+    await bg2.advance(bg2.NAV_TIMEOUT_MS);
+
+    assert.equal(bg2.getTabUpdateCalls().length, 1);
+});
+
+test("a site that sends an X link to a slow outside site is still left for the next one", async () => {
+    const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
+    const tabId = 6106;
+    const url = startAttempt(bg2, tabId) + "/jack";
+
+    bg2.followListener({ type: "main_frame", tabId, url, requestId: "r1" });
+    bg2.onBeforeRedirect({ type: "main_frame", tabId, url, requestId: "r1", redirectUrl: "https://outside.example/" });
+    bg2.setTab(undefined, "loading");
+    await bg2.advance(bg2.NAV_TIMEOUT_MS);
+
+    assert.equal(bg2.getTabUpdateCalls().length, 1);
+});
+
+test("a late redirect from a replaced request doesn't end the newer attempt", async () => {
+    const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks();
+    const tabId = 6107;
+    const url = bg2.SEED_INSTANCES[0] + "/t.co/abc";
+
+    bg2.followListener({ type: "main_frame", tabId, url, requestId: "r1" });
+    bg2.followListener({ type: "main_frame", tabId, url, requestId: "r2" });
+    bg2.onBeforeRedirect({ type: "main_frame", tabId, url, requestId: "r1", redirectUrl: "https://outside.example/" });
+
+    assert.equal(bg2.getActiveRedirects().has(tabId), true);
 });
 
 test("watchdog drops the attempt when the tab no longer exists", async () => {
@@ -1153,7 +1224,7 @@ test("an 'unknown' page-template verdict falls back without demoting the instanc
         executeScript: async () => ["unknown"]
     });
 
-    const origins = bg2.SEED_INSTANCES.slice(0, 4);
+    const origins = [...bg2.PERMITTED_ORIGINS].slice(0, 4);
     assert.equal(bg2.templateMismatchTripped(), false);
 
     for (let i = 0; i < origins.length; i++) {
@@ -1344,6 +1415,7 @@ test("armWatchdog caps its re-arm delay by the remaining MAX_FALLBACK_MS budget"
 
 test("a hard HTTP failure falls back even when the tab's URL hasn't committed yet", async () => {
     const bg2 = load(undefined, undefined, undefined, { now: 0 });
+    await flushMicrotasks(); // startup reads the saved settings first
     const tabId = 9200;
     const origin = bg2.SEED_INSTANCES[0];
 
@@ -1409,20 +1481,21 @@ test("a plain 403 with no Cloudflare challenge header is still a hard failure", 
 // ============================================================
 
 test("readBoundedJSON enforces the size guard even without a Content-Length header (chunked bypass)", async () => {
-    const oversized = new Uint8Array(bg.STATUS_MAX_BODY_BYTES + 1);
-    let delivered = false;
+    const body = new TextEncoder().encode(JSON.stringify({ hosts: [], padding: "x".repeat(bg.STATUS_MAX_BODY_BYTES) }));
+    let sent = 0;
     const reader = {
         read: async () => {
-            if (delivered) {
-                return { done: true, value: undefined };
-            }
-            delivered = true;
-            return { done: false, value: oversized };
+            const value = body.slice(sent, sent + 256 * 1024);
+            sent += value.length;
+            return value.length > 0 ? { done: false, value } : { done: true, value: undefined };
         },
         cancel: async () => {}
     };
 
-    await assert.rejects(() => bg.readBoundedJSON({ body: { getReader: () => reader } }, bg.STATUS_MAX_BODY_BYTES));
+    await assert.rejects(
+        () => bg.readBoundedJSON({ body: { getReader: () => reader } }, bg.STATUS_MAX_BODY_BYTES),
+        { message: "status response exceeded size guard" }
+    );
 });
 
 test("readBoundedJSON parses a normal streamed body under the size guard", async () => {
@@ -1524,6 +1597,116 @@ test("clearPreferred resets state and removes the stored key", async () => {
     assert.equal(result.preferredInstance, null);
     assert.equal(bg2.getPreferredInstance(), null);
     assert.ok(!("preferredInstance" in bg2.getStorage()));
+});
+
+async function blockAll(bg2, origins) {
+    for (const origin of origins) {
+        await bg2.sendMessage({ type: "setBlocked", origin, blocked: true });
+    }
+}
+
+test("a blocked instance is never picked, is saved, and comes back when allowed", async () => {
+    const bg2 = load(undefined, undefined, sweepingRandom());
+    const blocked = bg2.SEED_INSTANCES[0];
+
+    await bg2.sendMessage({ type: "setPreferred", origin: blocked });
+    assert.equal((await bg2.sendMessage({ type: "setBlocked", origin: blocked, blocked: true })).changed, true);
+
+    assert.equal(bg2.getPreferredInstance(), null, "blocking the preferred instance clears the preference");
+    assert.ok(!("preferredInstance" in bg2.getStorage()));
+    assert.ok(!bg2.getRanked().includes(blocked));
+    for (let i = 0; i < 50; i++) {
+        assert.notEqual(bg2.pickInitialInstance(), blocked);
+    }
+    assert.deepEqual([...bg2.getStorage().blockedInstances], [blocked]);
+    assert.deepEqual([...(await bg2.sendMessage({ type: "getPopupState" })).blockedInstances], [blocked]);
+
+    await bg2.sendMessage({ type: "setBlocked", origin: blocked, blocked: false });
+    assert.ok(bg2.getRanked().includes(blocked));
+    assert.deepEqual([...bg2.getStorage().blockedInstances], []);
+});
+
+test("a saved block list survives a restart, and an early popup change adds to it", async () => {
+    const [first, second] = bg.SEED_INSTANCES;
+    const bg2 = load(undefined, undefined, undefined, {
+        initialStorage: { blockedInstances: [first, "https://evil.example"] }
+    });
+
+    await bg2.sendMessage({ type: "setBlocked", origin: second, blocked: true });
+
+    assert.deepEqual([...bg2.getStorage().blockedInstances], [first, second]);
+    assert.ok(!bg2.getRanked().includes(first) && !bg2.getRanked().includes(second));
+});
+
+test("blocking one of two domains that are the same site blocks both", async () => {
+    const pair = ["https://nitter.tiekoetter.com", "https://nitter.tiekoetter.is"];
+    const bg2 = load();
+
+    await bg2.sendMessage({ type: "setBlocked", origin: pair[1], blocked: true });
+    assert.deepEqual([...bg2.getStorage().blockedInstances], pair);
+
+    await bg2.sendMessage({ type: "setBlocked", origin: pair[0], blocked: false });
+    assert.deepEqual([...bg2.getStorage().blockedInstances], []);
+});
+
+test("with every seed blocked, X links still go to an allowed instance, and the last one can't be blocked", async () => {
+    const bg2 = load();
+    const all = [...bg2.PERMITTED_ORIGINS];
+    const last = "https://nitter.click";
+
+    await blockAll(bg2, bg2.SEED_INSTANCES);
+    const { redirectUrl } = bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/jack" });
+    const { origin } = new URL(redirectUrl);
+    assert.ok(all.includes(origin) && !bg2.SEED_INSTANCES.includes(origin));
+
+    await blockAll(bg2, all.filter((o) => o !== last));
+    assert.equal((await bg2.sendMessage({ type: "setBlocked", origin: last, blocked: true })).changed, false);
+    assert.deepEqual([...bg2.getRanked()], [last]);
+
+    const bg3 = load(undefined, undefined, undefined, { initialStorage: { blockedInstances: all } });
+    await bg3.sendMessage({ type: "getPopupState" });
+    assert.ok(bg3.getRanked().length > 0, "a saved list covering everything is ignored");
+});
+
+test("automatic fallback and tryAnother skip a blocked instance", async () => {
+    const bg2 = load();
+    const [first, , third] = bg2.SEED_INSTANCES;
+    const blocked = bg2.getRanked()[1];
+
+    await bg2.sendMessage({ type: "setBlocked", origin: blocked, blocked: true });
+    await bg2.sendMessage({ type: "setPreferred", origin: first });
+    bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/jack" });
+    await bg2.advance(bg2.NAV_TIMEOUT_MS);
+    assert.equal(bg2.getTabUpdateCalls().at(-1).url, `${third}/jack`);
+
+    bg2.setTab(`${first}/nasa`, "complete");
+    await bg2.sendMessage({ type: "tryAnother" });
+    assert.equal(bg2.getTabUpdateCalls().at(-1).url, `${third}/nasa`);
+});
+
+test("a restored tab that fails before the saved block list is read doesn't fall back to a blocked instance", async () => {
+    const [first, ...others] = bg.SEED_INSTANCES;
+    const allowed = others.pop();
+    const bg2 = load(undefined, undefined, undefined, { initialStorage: { blockedInstances: others } });
+
+    bg2.followListener({ type: "main_frame", tabId: 1, url: `${first}/jack`, requestId: "r1" });
+    bg2.onErrorOccurred({ type: "main_frame", tabId: 1, url: `${first}/jack`, requestId: "r1", error: "NS_ERROR_UNKNOWN_HOST" });
+    await bg2.sendMessage({ type: "getPopupState" });
+    await flushMicrotasks();
+
+    assert.deepEqual(bg2.getTabUpdateCalls().map((call) => call.url), [`${allowed}/jack`]);
+});
+
+test("setBlocked rejects an unknown origin, and preferring a blocked instance allows it again", async () => {
+    const bg2 = load();
+    const origin = bg2.SEED_INSTANCES[0];
+
+    assert.equal(await bg2.sendMessage({ type: "setBlocked", origin: "https://evil.example", blocked: true }), undefined);
+
+    await bg2.sendMessage({ type: "setBlocked", origin, blocked: true });
+    await bg2.sendMessage({ type: "setPreferred", origin });
+    assert.deepEqual([...bg2.getStorage().blockedInstances], []);
+    assert.equal(bg2.pickInitialInstance(), origin);
 });
 
 test("getPopupState reports the active tab's origin only when it's a permitted Nitter instance", async () => {
@@ -1657,7 +1840,11 @@ test("a page that doesn't look like Nitter gets a short grace period before fall
     await flushSwitch();
     assert.equal(bg2.getTabUpdateCalls().length, 0, "no fallback straight away");
 
-    await bg2.advance(UNKNOWN_GRACE);
+    await bg2.advance(UNKNOWN_GRACE - 1);
+    await flushSwitch();
+    assert.equal(bg2.getTabUpdateCalls().length, 0, "no fallback before the grace period is over");
+
+    await bg2.advance(1);
     await flushSwitch();
     assert.equal(bg2.getTabUpdateCalls().length, 1, "fallback once the grace period is over and the page still isn't Nitter");
 });
@@ -1724,6 +1911,60 @@ test("a puzzle on the instance the user chose to keep is left for them to solve"
     await flushSwitch();
 
     assert.deepEqual(bg2.getTabUpdateCalls(), [], "the user picked this instance, so its puzzle is theirs to solve");
+});
+
+test("a puzzle on an instance the user opened directly is left for them to solve, also after its own reload", async () => {
+    const bg2 = load(undefined, undefined, undefined, { now: 0, executeScript: async () => ["puzzle"] });
+    const tabId = 9509;
+    const origin = bg2.getRanked()[0];
+
+    bg2.setTab(origin + "/jack", "complete");
+    for (const requestId of ["r1", "r2"]) {
+        bg2.followListener({ type: "main_frame", tabId, requestId, url: origin + "/jack" });
+        await bg2.onCompleted({ type: "main_frame", tabId, requestId, url: origin + "/jack", statusCode: 403, responseHeaders: HTML_HEADERS });
+        await bg2.advance(bg2.NAV_STREAM_TIMEOUT_MS);
+        await flushSwitch();
+        assert.deepEqual(bg2.getTabUpdateCalls(), [], `the tab stays put (${requestId})`);
+    }
+    assert.equal(bg2.locallyBroken(origin, bg2.NAV_STREAM_TIMEOUT_MS * 2), true, "X links still prefer an instance without a puzzle");
+});
+
+test("a puzzle on an instance that fallback picked moves on, even if the user opened the first one directly", async () => {
+    let verdict = "fail";
+    const bg2 = load(undefined, undefined, undefined, { now: 0, executeScript: async () => [verdict] });
+    const tabId = 9510;
+    const first = bg2.getRanked()[0];
+
+    bg2.setTab(first + "/jack", "complete");
+    bg2.followListener({ type: "main_frame", tabId, requestId: "r1", url: first + "/jack" });
+    await bg2.onCompleted({ type: "main_frame", tabId, requestId: "r1", url: first + "/jack", statusCode: 200, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+    assert.equal(bg2.getTabUpdateCalls().length, 1, "the failing instance falls back");
+
+    verdict = "puzzle";
+    const second = bg2.getTabUpdateCalls()[0].url;
+    bg2.setTab(second, "complete");
+    bg2.followListener({ type: "main_frame", tabId, requestId: "r2", url: second });
+    await bg2.onCompleted({ type: "main_frame", tabId, requestId: "r2", url: second, statusCode: 200, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+    assert.equal(bg2.getTabUpdateCalls().length, 2, "the user did not pick the second instance");
+});
+
+test("an X link that passes a self-solving check and then meets a puzzle still moves on", async () => {
+    let verdict = "challenge";
+    const bg2 = load(undefined, undefined, undefined, { now: 0, executeScript: async () => [verdict] });
+    const tabId = 9511;
+    const origin = bg2.getRanked()[0];
+
+    bg2.getActiveRedirects().set(tabId, activeRecord(origin));
+    bg2.setTab(origin + "/jack", "complete");
+    for (const requestId of ["r1", "r2"]) {
+        bg2.followListener({ type: "main_frame", tabId, requestId, url: origin + "/jack" });
+        await bg2.onCompleted({ type: "main_frame", tabId, requestId, url: origin + "/jack", statusCode: 200, responseHeaders: HTML_HEADERS });
+        await flushSwitch();
+        verdict = "puzzle";
+    }
+    assert.equal(bg2.getTabUpdateCalls().length, 1);
 });
 
 test("the page check waits until the tab shows the instance before reading it", async () => {
@@ -1898,9 +2139,33 @@ test("tryAnother walks through the healthy instances for one page, then starts a
     assert.notEqual(new URL(bg2.getTabUpdateCalls().at(-1).url).origin, seen.at(-1), "a new round never reopens the current instance");
 });
 
+test("tryAnother doesn't offer a domain that redirects back to the current instance", async () => {
+    const [com, is] = ["https://nitter.tiekoetter.com", "https://nitter.tiekoetter.is"];
+    const bg2 = load();
+    await blockAll(bg2, [...bg2.PERMITTED_ORIGINS].filter((o) => o !== com && o !== is && o !== bg2.SEED_INSTANCES[0]));
+    await blockAll(bg2, [bg2.SEED_INSTANCES[0]]);
+
+    for (const origin of [is, com]) {
+        bg2.setTab(origin + "/jack", "complete");
+        assert.equal((await bg2.sendMessage({ type: "tryAnother" })).switched, false, `nowhere else to go from ${origin}`);
+    }
+});
+
+test("fallback from 'Quick check' carries the page the user asked for", async () => {
+    const origin = "https://nitter.jaydenha.uk";
+    const check = origin + "/__shield/q/sTgQ4og8R7gzKZnw?d=%2FNASA";
+    const bg2 = load();
+
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: origin + "/NASA" });
+    bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: check });
+    assert.equal(bg2.getActiveRedirects().get(1).path, "/NASA");
+});
+
 test("tryAnother's target falls back automatically, skipping instances already shown", async () => {
     const bg2 = load();
     await flushMicrotasks();
+    // Needs four candidates; without seeds every other permitted instance is one.
+    await blockAll(bg2, bg2.SEED_INSTANCES);
     const [first] = bg2.getRankedTopTier();
 
     bg2.setTab(first + "/jack", "complete");
@@ -2006,6 +2271,7 @@ test("fallback from nitter.click's click check drops its one-time __galadriel an
     const bg2 = load(undefined, undefined, undefined, { now: 0, executeScript: async () => ["puzzle"] });
     const html = [{ name: "Content-Type", value: "text/html" }];
 
+    bg2.getActiveRedirects().set(1, activeRecord(origin)); // sent here by an X link
     bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: origin + "/search?q=musk" });
     bg2.followListener({ type: "main_frame", tabId: 1, requestId: "r1", url: check });
     assert.equal(bg2.getActiveRedirects().get(1).path, "/search?q=musk");
@@ -2086,3 +2352,270 @@ for (const check of ["/.well-known/wisteria/check?to=%2Fjack", "/.gandalf/check?
         assert.equal(new URL(bg2.getTabUpdateCalls().at(-1).url).pathname, "/jack", "automatic fallback");
     });
 }
+
+// ============================================================
+// Responses that aren't HTML pages
+// ============================================================
+
+// An X link that ends on an instance answering 200 with the given content type.
+async function openXLink(contentType, verdict = "unknown") {
+    let checks = 0;
+    const bg2 = load(undefined, undefined, undefined, { executeScript: async () => { checks++; return [verdict]; } });
+    await flushMicrotasks();
+    const { redirectUrl } = bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/jack" });
+
+    bg2.followListener({ type: "main_frame", tabId: 1, url: redirectUrl, requestId: "r1" });
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, url: redirectUrl, requestId: "r1", statusCode: 200, responseHeaders: [{ name: "Content-Type", value: contentType }] });
+    await bg2.advance(UNKNOWN_GRACE);
+    await flushSwitch();
+
+    return { bg2, checks, origin: new URL(redirectUrl).origin };
+}
+
+test("an X link answered with plain text instead of a page falls back", async () => {
+    const { bg2, origin } = await openXLink("text/plain; charset=utf-8");
+
+    const updates = bg2.getTabUpdateCalls();
+    assert.equal(updates.length, 1);
+    assert.notEqual(new URL(updates[0].url).origin, origin);
+    assert.equal(new URL(updates[0].url).pathname, "/jack");
+});
+
+test("an image, a feed or JSON is never judged as a page", async () => {
+    for (const type of ["image/jpeg", "application/rss+xml", "application/json"]) {
+        const { bg2, checks } = await openXLink(type);
+
+        assert.equal(checks, 0, type);
+        assert.deepEqual(bg2.getTabUpdateCalls(), [], type);
+        assert.deepEqual({ ...bg2.getLocalHealth() }, {}, type);
+    }
+});
+
+test("a plain-text file opened directly on an instance stays open", async () => {
+    const bg2 = load(undefined, undefined, undefined, { executeScript: async () => ["unknown"] });
+    await flushMicrotasks();
+    const url = bg2.SEED_INSTANCES[0] + "/robots.txt";
+
+    bg2.followListener({ type: "main_frame", tabId: 1, url, requestId: "r1" });
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, url, requestId: "r1", statusCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/plain" }] });
+    await bg2.advance(UNKNOWN_GRACE);
+    await flushSwitch();
+
+    assert.deepEqual(bg2.getTabUpdateCalls(), []);
+});
+
+// ============================================================
+// Ranking and switching
+// ============================================================
+
+test("an instance avoided for a rate limit is used again as soon as its 5 minutes are over", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const [busy, ...others] = bg2.SEED_INSTANCES;
+    await blockAll(bg2, others);
+    await blockAll(bg2, [...bg2.PERMITTED_ORIGINS].filter((o) => !bg2.SEED_INSTANCES.includes(o)));
+    await bg2.sendMessage({ type: "setBlocked", origin: others[0], blocked: false });
+
+    bg2.recordLocal(busy, "BROKEN", "busy");
+    const picks = () => new Set(Array.from({ length: 200 }, () => bg2.pickInitialInstance()));
+    assert.ok(!picks().has(busy));
+
+    await bg2.advance(5 * 60 * 1000 + 1);
+    assert.ok(picks().has(busy));
+});
+
+test("automatic fallback doesn't try the other domain of the same site", async () => {
+    const [com, is] = ["https://nitter.tiekoetter.com", "https://nitter.tiekoetter.is"];
+
+    for (const [from, twin] of [[com, is], [is, com]]) {
+        const bg2 = load();
+        await flushMicrotasks();
+        const other = bg2.SEED_INSTANCES[0];
+        // The twin ranks above the remaining instance.
+        const now = Date.now();
+        const good = { healthy: true, points: 90, ping: 100, isBadHost: false };
+        bg2.setStatus({ "nitter.tiekoetter.com": good, "nitter.tiekoetter.is": good, [new URL(other).hostname]: { ...good, points: 10 } }, now);
+        await blockAll(bg2, [...bg2.PERMITTED_ORIGINS].filter((o) => ![com, is, other].includes(o)));
+
+        bg2.followListener({ type: "main_frame", tabId: 1, url: from + "/jack", requestId: "r1" });
+        bg2.onErrorOccurred({ type: "main_frame", tabId: 1, url: from + "/jack", requestId: "r1", error: "NS_ERROR_UNKNOWN_HOST" });
+        await flushSwitch();
+
+        const next = bg2.getTabUpdateCalls().at(-1).url;
+        assert.equal(next, other + "/jack", `left ${from}, must not try ${twin}`);
+    }
+});
+
+test("a failure in one tab leaves another tab's attempt alone", async () => {
+    const urls = {};
+    const bg2 = load(undefined, undefined, undefined, { tabsGet: async (id) => ({ url: urls[id], status: "loading" }) });
+    await flushMicrotasks();
+
+    for (const tabId of [1, 2]) {
+        const { redirectUrl } = bg2.interceptListener({ type: "main_frame", tabId, url: `https://x.com/user${tabId}` });
+        urls[tabId] = redirectUrl;
+        bg2.followListener({ type: "main_frame", tabId, url: redirectUrl, requestId: `r${tabId}` });
+    }
+    const second = { ...bg2.getActiveRedirects().get(2) };
+
+    bg2.onErrorOccurred({ type: "main_frame", tabId: 1, url: urls[1], requestId: "r1", error: "NS_ERROR_UNKNOWN_HOST" });
+    await flushSwitch();
+
+    assert.deepEqual(bg2.getTabUpdateCalls().map((call) => [call.tabId, new URL(call.url).pathname]), [[1, "/user1"]]);
+    assert.deepEqual({ ...bg2.getActiveRedirects().get(2) }, second);
+});
+
+test("closing a tab ends its attempt", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/jack" });
+
+    bg2.onRemoved(1);
+    assert.equal(bg2.getActiveRedirects().size, 0);
+    assert.equal(bg2.pendingTimerCount(), 0);
+});
+
+test("opening an X-only page ends the attempt the tab was on", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/jack" });
+
+    assert.deepEqual({ ...bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/home" }) }, {});
+    await bg2.advance(bg2.NAV_TIMEOUT_MS);
+    await flushSwitch();
+    assert.deepEqual(bg2.getTabUpdateCalls(), []);
+});
+
+test("a request without a tab is neither redirected nor tracked", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+
+    assert.deepEqual({ ...bg2.interceptListener({ type: "main_frame", tabId: -1, url: "https://x.com/jack" }) }, {});
+    assert.equal(bg2.getActiveRedirects().size, 0);
+});
+
+test("a late error for a request already replaced doesn't move the tab", async () => {
+    const bg2 = load();
+    await flushMicrotasks();
+    const origin = bg2.SEED_INSTANCES[0];
+    const event = { type: "main_frame", tabId: 1, url: origin + "/jack" };
+
+    bg2.followListener({ ...event, requestId: "old" });
+    bg2.followListener({ ...event, requestId: "new" });
+    await bg2.onCompleted({ ...event, requestId: "old", statusCode: 503, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+
+    assert.deepEqual(bg2.getTabUpdateCalls(), []);
+    assert.ok(bg2.pendingTimerCount() > 0, "the new request keeps its watchdog");
+});
+
+test("two failure signals for one attempt move the tab once", async () => {
+    let hold = null;
+    let release;
+    const bg2 = load(undefined, undefined, undefined, {
+        tabsGet: async () => {
+            await hold;
+            return { url, status: "complete" };
+        },
+        executeScript: async () => {
+            hold = new Promise((resolve) => { release = resolve; });
+            return ["fail"];
+        }
+    });
+    await flushMicrotasks();
+    const url = bg2.SEED_INSTANCES[0] + "/jack";
+    const event = { type: "main_frame", tabId: 1, url, requestId: "r1" };
+
+    bg2.followListener(event);
+    await bg2.onCompleted({ ...event, statusCode: 200, responseHeaders: HTML_HEADERS });
+    bg2.onErrorOccurred({ ...event, error: "NS_ERROR_NET_RESET" });
+    release();
+    await flushSwitch();
+
+    assert.equal(bg2.getTabUpdateCalls().length, 1);
+});
+
+test("pausing also forgets an attempt that stopped at a bot check", async () => {
+    const bg2 = load(undefined, undefined, undefined, { executeScript: async () => ["challenge"] });
+    await flushMicrotasks();
+    const { redirectUrl } = bg2.interceptListener({ type: "main_frame", tabId: 1, url: "https://x.com/jack" });
+    const event = { type: "main_frame", tabId: 1, url: redirectUrl };
+
+    bg2.followListener({ ...event, requestId: "r1" });
+    await bg2.onCompleted({ ...event, requestId: "r1", statusCode: 200, responseHeaders: HTML_HEADERS });
+    await bg2.sendMessage({ type: "setPaused", paused: true });
+    await bg2.sendMessage({ type: "setPaused", paused: false });
+
+    bg2.followListener({ ...event, requestId: "r2" });
+    assert.equal(bg2.getActiveRedirects().get(1).openedDirectly, true, "a new visit, not the old attempt resumed");
+});
+
+test("a page the check can't run on is left alone", async () => {
+    const files = [];
+    const bg2 = load(undefined, undefined, undefined, {
+        executeScript: async (tabId, details) => {
+            files.push(details.file);
+            throw new Error("Missing host permission for the tab");
+        }
+    });
+    await flushMicrotasks();
+    const url = bg2.SEED_INSTANCES[0] + "/jack";
+
+    bg2.followListener({ type: "main_frame", tabId: 1, url, requestId: "r1" });
+    await bg2.onCompleted({ type: "main_frame", tabId: 1, url, requestId: "r1", statusCode: 200, responseHeaders: HTML_HEADERS });
+    await flushSwitch();
+
+    assert.deepEqual(bg2.getTabUpdateCalls(), []);
+    assert.deepEqual({ ...bg2.getLocalHealth() }, {});
+    assert.deepEqual(files, ["check-page.js"]);
+    readFileSync(path.join(__dirname, "..", files[0]));
+});
+
+// ============================================================
+// Health service requests and saved state
+// ============================================================
+
+test("the health service is asked without cookies, and left alone for an hour after a 429", async () => {
+    const requests = [];
+    const bg2 = load(undefined, async (url, init) => {
+        requests.push([url, init.credentials]);
+        return { status: 429 };
+    });
+    await flushSwitch();
+    assert.deepEqual(requests, [["https://status.d420.de/api/v1/instances", "omit"]]);
+
+    await bg2.advance(59 * 60 * 1000);
+    await bg2.refreshStatus();
+    assert.equal(requests.length, 1);
+
+    await bg2.advance(60 * 1000);
+    await bg2.refreshStatus();
+    assert.equal(requests.length, 2);
+});
+
+test("a restart brings back the saved health data and failure marks", async () => {
+    const [first, broken] = bg.SEED_INSTANCES;
+    const promoted = "nitter.click";
+    const bg2 = load(undefined, undefined, undefined, {
+        now: 1000,
+        initialStorage: {
+            statusCache: { hosts: { [promoted]: { healthy: true, points: 50, ping: 500 } }, fetchedAt: 0 },
+            instanceHealth: { [broken]: { state: "BROKEN", at: 0, kind: "server", strikes: 1 } }
+        }
+    });
+    await flushMicrotasks();
+
+    assert.ok(bg2.getRanked().includes("https://" + promoted));
+    assert.equal(bg2.locallyBroken(broken, 1000), true);
+    assert.equal(bg2.locallyBroken(first, 1000), false);
+});
+
+test("settings saved by 1.8.6 carry over, with nothing blocked", async () => {
+    const preferredInstance = bg.SEED_INSTANCES[1];
+    const bg2 = load(undefined, undefined, undefined, { initialStorage: { preferredInstance, redirectsPaused: true } });
+
+    const state = await bg2.sendMessage({ type: "getPopupState" });
+    assert.equal(state.preferredInstance, preferredInstance);
+    assert.equal(state.redirectsPaused, true);
+    assert.deepEqual([...state.blockedInstances], []);
+});

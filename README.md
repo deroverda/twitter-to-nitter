@@ -9,21 +9,26 @@
 
 [![Mozilla Add-on](https://img.shields.io/amo/v/twitter-x-to-nitter)](https://addons.mozilla.org/firefox/addon/twitter-x-to-nitter/)
 [![Users](https://img.shields.io/amo/users/twitter-x-to-nitter)](https://addons.mozilla.org/firefox/addon/twitter-x-to-nitter/)
-![License](https://img.shields.io/badge/license-MIT-blue)
-![Last Commit](https://img.shields.io/github/last-commit/deroverda/twitter-to-nitter)
+[![Tests](https://github.com/deroverda/twitter-to-nitter/actions/workflows/test.yml/badge.svg)](https://github.com/deroverda/twitter-to-nitter/actions/workflows/test.yml)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A tiny Firefox extension (desktop and Android) that redirects `x.com` and `twitter.com` to a working Nitter frontend.
+A tiny Firefox extension (desktop and Android) that opens `x.com` and `twitter.com` links on [Nitter](https://github.com/zedeus/nitter), an open-source front end for reading X posts without an account. Nitter runs on many independent public sites, called instances. The extension picks one that works and switches to another if it fails.
 
 The X request is **intercepted before it leaves your browser**. X never receives the navigation or gets to load first.
 
-**[Install from Firefox Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/twitter-x-to-nitter/)**
-
-> [!NOTE]
-> Since X Corp.'s cease-and-desist letters in August 2026, fewer public Nitter instances are running and they are less stable than before. To cope with this, the extension follows a [live instance health service](https://status.d420.de/) and falls back automatically; if every instance fails, it shows a failure page rather than sending you to X. See [Background](#background) for the full story.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/popup-dark.png">
+    <img src="assets/popup.png" width="284" alt="The toolbar popup on a Nitter page: a switch named Redirect X links to Nitter, and the buttons Open X links on nitter.r4fo.com, Open this page on another Nitter site, and Never redirect to nitter.r4fo.com.">
+  </picture>
+</p>
 
 ## Install
 
 Install from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/twitter-x-to-nitter/). Updates are delivered automatically. Requires Firefox 142 or newer, on desktop or Android.
+
+> [!NOTE]
+> Since X Corp.'s cease-and-desist letters in August 2026, fewer public Nitter instances are running and they are less stable than before. To cope with this, the extension follows a [live instance health service](https://status.d420.de/) and falls back automatically; if every instance fails, it shows a failure page rather than sending you to X. See [Background](#background) for the full story.
 
 ## What it does
 
@@ -40,9 +45,11 @@ When you open an X/Twitter link:
 2. The instance is selected from a locally cached ranking, refreshed in the background.
 3. If the instance is rate limited, blocked, unreachable, or shows an error page, the extension falls back to the next candidate.
 
-**Preferred instance:** Click the toolbar icon while on a Nitter page, then "Open future links on this site", to prefer that instance for future fresh redirects. "Let the extension choose the site" undoes it. This is useful because per-instance settings and capabilities such as RSS and NSFW support do not follow automatic switches, and the health ranking cannot know your preferences. If the preferred instance fails, normal fallback still applies, and the preference remains set for when it recovers.
+**Preferred instance:** Click the toolbar icon while on a Nitter page, then "Open X links on" followed by its name, to prefer that instance for future fresh redirects. "Let the extension choose the site" undoes it. This is useful because per-instance settings and capabilities such as RSS and NSFW support do not follow automatic switches, and the health ranking cannot know your preferences. If the preferred instance fails, normal fallback still applies, and the preference remains set for when it recovers.
 
-**Another site for this page:** If a page opens but lacks something you need, such as NSFW posts, click "Open this page on another site" in the same popup. The page you are on opens on the next instance, and each further click moves on to one you have not seen yet for that page. When you find one that works, you can set it as your preferred instance.
+**Another site for this page:** If a page opens but lacks something you need, such as NSFW posts, click "Open this page on another Nitter site" in the same popup. The page you are on opens on the next instance, and each further click moves on to one you have not seen yet for that page. When you find one that works, you can set it as your preferred instance.
+
+**Blocked sites:** If an instance never works for you, for example because its bot check rejects your browser or its images don't load, click "Never redirect to" followed by its name while you are on it. The extension then stops sending you there, both for new X links and when it switches automatically. The popup lists the instances you blocked, each with an "Allow" button to undo it. The block only covers X links: a Nitter address you open yourself still opens. Also, the last remaining one can't be blocked.
 
 **Pause:** The "Redirect X links to Nitter" switch in the same popup turns redirects off and on. While it is off, X and Nitter pages open as they are, with no automatic switching, and the toolbar icon shows an "OFF" badge. The setting stays until you switch it back on.
 
@@ -58,7 +65,7 @@ It also:
 * Keeps the original path and query string, minus X's share-tracking parameters (`s`, `t`, `ref_src`, `ref_url`), which would only pass X's tracking token to the instance operator.
 * Leaves X-only pages such as `/home`, `/notifications`, `/messages`, `/settings` and `/login` on X.
 * Remembers instances that failed for you and avoids them for a while, longer the worse the failure was and the more often it repeats.
-* Waits on bot checks that solve themselves (Cloudflare, Anubis, go-away, Gandalf, wisteria and nitter.r4fo.com's own check). A check that needs a click, such as a picture puzzle, is skipped for another instance, unless none is left or it is the instance you chose to keep. A page it does not recognise gets 5 seconds before fallback.
+* Waits on bot checks that solve themselves (Cloudflare, Anubis, go-away, Gandalf and nitter.r4fo.com's own check). A check that needs a click, such as a picture puzzle, is skipped for another instance, unless none is left, it is the instance you chose to keep, or you opened that instance yourself. `nitter.tiekoetter.com` is an exception: its check can end with an "I'm not a robot" box, and the extension stays there so you can click it. A page it does not recognise gets 5 seconds before fallback.
 * Moves on when the instance has a feature disabled, such as search, without marking the instance as failing.
 
 ## Instances
@@ -69,21 +76,18 @@ The extension can use any instance currently reported healthy by the [health ser
 
 * `nitter.netbub.com`
 * `nitter.catsarch.com`
-* `nitter.ip6arpa.uk`
-* `ruf.st` (the new address of `nitter.mizuki.st`)
-* `nitter.mie.foundation`
 * `nitter.r4fo.com`
 
 **Permitted superset** (`manifest.json`):
 
 The seed list plus:
 
-* `nitter.jaydenha.uk`, `nitter.click` and `nitter.xitter.cc`. These were dropped from the seed list but stay permitted, so the health service can bring them back without a release when they recover.
-* `nitter.tiekoetter.com` and `nitter.tiekoetter.is` (where it redirects), `nitter.privacyredirect.com`, `nohup.cz`, `nitter.femboy.delivery` and `xcopy.uk`. These are never seeded and are used only while the health service reports them healthy.
+* `nitter.jaydenha.uk`, `nitter.click`, `nitter.xitter.cc`, `nitter.mie.foundation`, `nitter.ip6arpa.uk` and `ruf.st` (the new address of `nitter.mizuki.st`). These were dropped from the seed list but stay permitted, so the health service can bring them back without a release when they recover.
+* `nitter.tiekoetter.com` and `nitter.tiekoetter.is` (where it redirects), `nitter.privacyredirect.com`, `nohup.cz`, `nitter.femboy.delivery` and `xcopy.uk`. These are never seeded and are normally used only while the health service reports them healthy.
 
-The health service can activate or deprioritise these domains between releases, but cannot introduce new domains. Seed instances are never completely removed; unhealthy ones are simply pushed down the ranking.
+The health service can activate or deprioritise these domains between releases, but cannot introduce new domains. Seed instances are never completely removed unless you block them; unhealthy ones are simply pushed down the ranking.
 
-`lightbrd.com` is permanently excluded because it does not proxy images/video/GIFs and loads Microsoft Clarity analytics, according to [zedeus/nitter#1209](https://github.com/zedeus/nitter/issues/1209).
+`lightbrd.com` is excluded because it does not proxy media, which its operator confirmed in [zedeus/nitter#1209](https://github.com/zedeus/nitter/issues/1209). A user also found Microsoft Clarity analytics there; the operator says it ran for one hour.
 
 If every reachable instance is unhealthy, the extension still redirects to the least-bad configured instance rather than X.
 
@@ -91,9 +95,9 @@ If every reachable instance is unhealthy, the extension still redirects to the l
 
 * `webRequest` + `webRequestBlocking` - intercept X/Twitter navigation before it is sent and observe Nitter response status.
 * X/Twitter host access, including `www.`, `mobile.`, and `m.` - required to intercept those requests.
-* Host access to the permitted Nitter instances - required to redirect to them and inspect their responses.
+* Host access to the permitted Nitter instances - required to see whether a redirect worked and to check the page that loaded.
 * `status.d420.de/api/*` - fetches fleet health data. No other path on that domain is requested.
-* `storage` - stores the cached ranking and locally observed failures.
+* `storage` - stores the cached ranking, locally observed failures and your choices in the popup.
 
 The X permission is necessary because blocking a request requires host permission for the domain being blocked. Without it, X would still receive the request while the extension decided where to redirect.
 
@@ -119,15 +123,20 @@ Many Nitter instances do not proxy media. On those instances, images and video l
 
 ## Known limitations
 
-* Nitter's **Open in X** link is intercepted too. Use a private window or disable the extension to deliberately open X.
+* The extension has not been tested on a real Android phone.
+* Nitter's **Open in X** link is intercepted too. To open X on purpose, turn off "Redirect X links to Nitter" in the popup first.
 * Pressing **Back** after a fallback can trigger the same fallback again because the browser reloads the page the extension switched away from.
 * A bot check that never finishes, for example Anubis with JavaScript blocked, is a dead end for that navigation. Opening the X link again picks a different instance.
-* If an instance redirects to a domain outside the permitted superset, the extension stops tracking that tab, so fallback cannot help if that page fails.
+* If an instance redirects to a domain outside the permitted superset, the extension cannot check that page. After an X link it still moves on if the page has not loaded within 8 seconds; otherwise the tab stays where it was sent.
 * Failure phrases such as `"rate limit"`, `"no auth tokens"`, and `"too many requests"` are recognised only in English. Structural checks can still detect pages that do not resemble Nitter.
 
 ## Background
 
 On 24 August 2026, X Corp. sent cease-and-desist letters demanding a permanent takedown of Nitter instances and the upstream [Nitter project](https://github.com/zedeus/nitter), causing most public instances to shut down. In an update on 10 October 2026, the Nitter maintainer wrote that they are seeking funding and legal help. Some public instances are running again, each operated independently of the project.
+
+## Help and feedback
+
+Report problems and suggest features in [Issues](https://github.com/deroverda/twitter-to-nitter/issues). For a problem, include the X link, the Nitter site you ended up on, and your Firefox version. A new instance can only be added if the [health service](https://status.d420.de/) lists it.
 
 ## Development
 
@@ -149,4 +158,15 @@ A new domain needs its host permission in `manifest.json`, a version bump, and a
 
 There is no build step, framework, or bundled dependency. `web-ext-config.cjs` lists what stays out of the package.
 
-The repository also contains a `test/` harness run with `node --test` (`npm test`). It has one dev-only dependency, `linkedom`, for parsing HTML fixtures. Tests are not part of the extension and are excluded from the `.xpi`.
+The repository also contains a `test/` harness run with `node --test`. It has one dev-only dependency, `linkedom`, for parsing HTML fixtures. Tests are not part of the extension and are excluded from the `.xpi`.
+
+```sh
+npm ci
+npm test
+npx web-ext lint
+npx web-ext build
+```
+
+## License
+
+[MIT](LICENSE). Made by [deroverda](https://github.com/deroverda).

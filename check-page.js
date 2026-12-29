@@ -9,7 +9,7 @@
 // "not found" result); "challenge" for an anti-bot interstitial that hasn't
 // resolved yet (Cloudflare, Anubis, go-away or Gandalf); "puzzle" for a bot
 // check that only a click can pass (dogcaptcha, "Quick check", nitter.click's
-// "click here to continue"); "fail" for a
+// "click here to continue", ruf.st's "continue" button); "fail" for a
 // confidently-identified instance failure (a named
 // rate-limit/auth phrase, in content or Nitter's own error panel);
 // "unsupported" when the instance renders its own notice that the requested
@@ -21,8 +21,8 @@
 // broken at once, and an instance with search disabled still serves profiles
 // and tweets. "challenge" never triggers fallback: the tab is left alone so
 // the user can complete it. "puzzle" moves on when another instance is left
-// and the user hasn't chosen to keep this one, since a working instance beats
-// solving a picture test.
+// and the user didn't choose this one (kept it, or opened it without an X
+// link), since a working instance beats solving a picture test.
 (() => {
     // "rate limit" (no "-ed") also matches "rate limit exceeded" and "rate
     // limiting", wordings "rate limited" alone missed. The gates below
@@ -45,6 +45,13 @@
         document.querySelector(".inner-nav")
     );
 
+    // 0. wisteria (ruf.st) since 2026-12-29: the same scripts as the older
+    //    self-solving page matched in step 1, but the check starts only when
+    //    the user clicks "continue".
+    if (document.querySelector("button#startChallenge") && document.querySelector('script[src^="/.well-known/wisteria/"]')) {
+        return "puzzle";
+    }
+
     // 1. Anti-bot interstitial still resolving. This is transient -- it turns
     //    into a real Nitter page once the challenge passes -- so it is not a
     //    failure, and the caller must not redirect away from it mid-solve.
@@ -65,8 +72,8 @@
     //    its parameters in script#anubis_challenge; go-away serves its assets
     //    and its meta-refresh from its own /go-away/cmd/go-away/ path. Gandalf
     //    (nitter.netbub.com since 2026-11) serves everything from /.gandalf/
-    //    and passes on its own a couple of seconds later. wisteria (ruf.st)
-    //    and r4fo's own check (nitter.r4fo.com), seen 2026-12-15, load their
+    //    and passes on its own a couple of seconds later. wisteria's
+    //    older page and r4fo's own check (nitter.r4fo.com), seen 2026-12-15, load their
     //    proof-of-work scripts from /.well-known/ and pass within 15 seconds.
     if (
         document.querySelector('script[src*="/cdn-cgi/challenge-platform"]') ||
@@ -83,9 +90,10 @@
     // 1b. A bot check that never passes on its own: dogcaptcha's picture grid
     //     (shitter.thepixora.com) and the nine-button "Quick check" served
     //     from /__shield/ as HTTP 403 (nitter.jaydenha.uk), both seen live
-    //     2026-11-18. nitter.click's "click here to continue" link carries
-    //     an __aragorn token (seen 2026-12-15).
-    if (document.querySelector('[href^="/dogcaptcha/"], [action^="/__shield/"], [href^="/__shield/"], a[href*="__aragorn="]')) {
+    //     2026-11-18. The queue page that forwards to "Quick check" after a
+    //     few seconds (2026-12-29) counts too. nitter.click's "click here to
+    //     continue" link carries an __aragorn token (seen 2026-12-15).
+    if (document.querySelector('[href^="/dogcaptcha/"], [action^="/__shield/"], [href^="/__shield/"], meta[http-equiv="refresh"][content*="url=/__shield/"], a[href*="__aragorn="]')) {
         return "puzzle";
     }
 
@@ -98,9 +106,10 @@
     }
 
     // 3. A working Nitter page always renders one of these content containers,
-    //    including for an empty profile or an empty search result.
+    //    including for an empty profile or an empty search result. A tweet
+    //    without replies has only .main-tweet (seen live 2026-12-29, xcopy.uk).
     const hasContent = Boolean(
-        document.querySelector(".timeline, .timeline-container, .thread, .profile-card")
+        document.querySelector(".timeline, .timeline-container, .thread, .profile-card, .main-tweet")
     );
 
     const bodyText = ((document.body && document.body.innerText) || "").toLowerCase();

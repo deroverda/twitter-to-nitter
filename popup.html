@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <style>
+  :root {
+    color-scheme: light dark;
+  }
   body {
     width: 260px;
     margin: 0;
@@ -15,11 +18,40 @@
   }
   button {
     width: 100%;
+    overflow-wrap: anywhere;
     padding: 6px;
     font: inherit;
   }
-  #tryAnother {
+  #tryAnother, #block {
     margin-top: 8px;
+  }
+  #blocked p {
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  #blockedList {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  #blockedList li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 4px;
+    word-break: break-word;
+  }
+  #blockedList button {
+    flex: none;
+    width: auto;
+    padding: 3px 8px;
+  }
+  @media (pointer: coarse) {
+    #blockedList button {
+      min-width: 64px;
+      min-height: 44px;
+    }
   }
   button:disabled {
     opacity: 0.6;
@@ -74,6 +106,27 @@
     border: none;
     border-top: 1px solid #cfcfd8;
   }
+  @media (prefers-color-scheme: dark) {
+    body {
+      background: #2b2a33;
+      color: #fbfbfe;
+    }
+    .toggle input:checked + .switch {
+      background: #00ddff;
+    }
+    .toggle input:checked + .switch::after {
+      background: #2b2a33;
+    }
+    .toggle input:focus-visible + .switch {
+      outline-color: #00ddff;
+    }
+    #pausedNote {
+      color: #bfbfc9;
+    }
+    hr {
+      border-top-color: #5b5b66;
+    }
+  }
 </style>
 </head>
 <body>
@@ -86,7 +139,13 @@
   <hr>
   <p id="status">Checking...</p>
   <button id="action" disabled>Loading...</button>
-  <button id="tryAnother" hidden>Open this page on another site</button>
+  <button id="tryAnother" hidden>Open this page on another Nitter site</button>
+  <button id="block" hidden></button>
+  <div id="blocked" hidden>
+    <hr>
+    <p>Never redirect to:</p>
+    <ul id="blockedList"></ul>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -12,5 +12,11 @@ module.exports = {
     "assets/**/*",
     "local",
     "local/**/*",
+    "coverage",
+    "coverage/**/*",
+    "*.txt",
+    "*.log",
+    "web-ext-artifacts",
+    "web-ext-artifacts/**/*",
   ],
 };

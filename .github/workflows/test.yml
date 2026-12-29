@@ -34,3 +34,23 @@ jobs:
       - run: npm ci
 
       - run: npm test
+
+      - run: npx --yes web-ext@10.10.0 lint --warnings-as-errors
+
+      - name: Verify the package holds only the shipped files
+        run: |
+          set -euo pipefail
+          npx --yes web-ext@10.10.0 build --artifacts-dir "$RUNNER_TEMP" --filename package.zip
+          diff <(unzip -Z1 "$RUNNER_TEMP/package.zip" | sort) - <<'EOF'
+          LICENSE
+          background.js
+          check-page.js
+          icon-32.png
+          icon-64.png
+          icon.png
+          manifest.json
+          popup.html
+          popup.js
+          terminal-failure.html
+          terminal-failure.js
+          EOF

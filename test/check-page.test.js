@@ -122,8 +122,16 @@ test("'Quick check' button puzzle reports as a puzzle that needs a click", () =>
     assert.equal(classifyHTML("shield-quick-check.html"), "puzzle");
 });
 
+test("the queue page in front of 'Quick check' reports as a puzzle too", () => {
+    assert.equal(classifyHTML("shield-queue.html"), "puzzle");
+});
+
 test("nitter.click's 'click here to continue' page reports as a puzzle that needs a click", () => {
     assert.equal(classifyHTML("aragorn-click-check.html"), "puzzle");
+});
+
+test("wisteria page that starts only on a click on 'continue' (ruf.st) reports as a puzzle", () => {
+    assert.equal(classifyHTML("wisteria-click-check.html"), "puzzle");
 });
 
 test("wisteria proof-of-work page is a challenge, not unknown", () => {
@@ -132,4 +140,32 @@ test("wisteria proof-of-work page is a challenge, not unknown", () => {
 
 test("r4fo-check proof-of-work page is a challenge, not unknown", () => {
     assert.equal(classifyHTML("r4fo-check-challenge.html"), "challenge");
+});
+
+// Saved from xcopy.uk (Shitter fork) on 2026-12-29: a tweet without replies,
+// which has no timeline, thread or profile card on the page.
+function tweetPage(edit = () => {}) {
+    const html = readFileSync(path.join(__dirname, "fixtures", "working-tweet.html"), "utf8");
+    const { document, HTMLElement } = parseHTML(html);
+    edit(document);
+    return runCheck(document, HTMLElement);
+}
+
+test("working tweet page is not a failure", () => {
+    assert.equal(tweetPage(), false);
+});
+
+test("a working tweet that quotes 'rate limit' is not a failure", () => {
+    assert.equal(tweetPage((document) => {
+        document.querySelector(".tweet-content").textContent = "Instance has been rate limited. Too many requests!";
+    }), false);
+});
+
+test("an error panel naming a rate limit is a failure even when a tweet also rendered", () => {
+    assert.equal(tweetPage((document) => {
+        const panel = document.createElement("div");
+        panel.className = "error-panel";
+        panel.textContent = "Instance has been rate limited.";
+        document.querySelector(".container").append(panel);
+    }), "fail");
 });

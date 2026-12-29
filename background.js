@@ -75,12 +75,16 @@ const STATUS_API = "https://status.d420.de/api/v1/instances";
 // priority (the ranking spreads users across all seeds), so keeping it seeded
 // sent a share of cold starts through that 403. nitter.catsarch.com, nitter.ip6arpa.uk and ruf.st joined the floor
 // after serving profile pages.
+//
+// nitter.mie.foundation left the floor on 2026-12-29: the service stopped
+// listing it after 2026-12-15 and it no longer accepts connections. It stays
+// permitted, so it returns on its own if the service lists it again. ruf.st left
+// the floor the same day: its bot check now needs a click. It stays permitted.
+// nitter.ip6arpa.uk left it too: down on the service and no answer within 45 s
+// in a real browser. It also stays permitted.
 const SEED_INSTANCES = [
   "https://nitter.netbub.com",
   "https://nitter.catsarch.com",
-  "https://nitter.ip6arpa.uk",
-  "https://ruf.st",
-  "https://nitter.mie.foundation",
   "https://nitter.r4fo.com",
 ];
 
@@ -135,6 +139,12 @@ for (const seed of SEED_INSTANCES) {
 const SAFE_SEED_INSTANCES = SEED_INSTANCES.filter((origin) =>
   PERMITTED_ORIGINS.has(origin),
 );
+
+// Permitted domains where one redirects to the other. Blocking or leaving only
+// the one the user sees would still let the other lead them back to it.
+const SAME_SITE_GROUPS = [
+  ["https://nitter.tiekoetter.com", "https://nitter.tiekoetter.is"],
+];
 
 const TWITTER_HOSTS = new Set([
   "twitter.com",
@@ -305,6 +315,7 @@ const STATUS_KEY = "statusCache";
 const HEALTH_KEY = "instanceHealth";
 const PREFERRED_KEY = "preferredInstance";
 const PAUSED_KEY = "redirectsPaused";
+const BLOCKED_KEY = "blockedInstances";
 const LEGACY_KEYS = ["workingInstance"];
 
 // ============================================================
@@ -327,6 +338,10 @@ let localHealth = {};
 // normal spread/ranking below, same as if nothing were preferred.
 let preferredInstance = null;
 
+// Set only from the popup: instances the user never wants a link sent to.
+// Never holds every permitted origin, so there is always one left to use.
+let blockedInstances = new Set();
+
 // Set only from the popup. While paused, X loads normally and no tab is
 // tracked for fallback, so the user can stay on any page they choose.
 let redirectsPaused = false;
@@ -348,8 +363,8 @@ let rankedClean = SAFE_SEED_INSTANCES.slice();
 // Ranking
 //
 // The candidate list is the seed list plus any status-service instance
-// currently reported healthy that the manifest also permits. It is then
-// ordered by:
+// currently reported healthy that the manifest also permits, minus the ones the
+// user blocked. It is then ordered by:
 //
 // 1. instances not locally known-broken
 // 2. healthy per the status service
@@ -381,7 +396,9 @@ function statusFor(origin) {
 
 // Seed list, plus every status-service instance currently healthy and
 // permitted by the manifest. Recomputed on each ranking pass, so the service
-// adds and drops instances live within the manifest-permitted set.
+// adds and drops instances live within the manifest-permitted set. Instances
+// the user blocked are left out; if that leaves nothing, every other permitted
+// one is a candidate, because an empty list would let X through.
 function candidateOrigins() {
   const origins = new Set(SAFE_SEED_INSTANCES);
   const hosts = freshStatusHosts();
@@ -394,7 +411,15 @@ function candidateOrigins() {
     }
   }
 
-  return Array.from(origins);
+  const allowed = Array.from(origins).filter(notBlocked);
+
+  return allowed.length > 0
+    ? allowed
+    : Array.from(PERMITTED_ORIGINS).filter(notBlocked);
+}
+
+function notBlocked(origin) {
+  return !blockedInstances.has(origin);
 }
 
 // An entry cached by an older version has no kind or strikes; treat it as a
@@ -472,8 +497,8 @@ function recomputeRanking() {
   );
 }
 
-// Least-bad selection: the ranking always includes the full seed list, so there
-// is no path where the absence of a healthy instance lets X through.
+// Least-bad selection: the ranking is never empty (see candidateOrigins), so
+// there is no path where the absence of a healthy instance lets X through.
 function pickInstance(exclude) {
   for (const origin of ranked) {
     if (!exclude || !exclude.includes(origin)) {
@@ -598,6 +623,10 @@ function weightedPick(origins) {
 // healthy, so there is no path where the absence of a clean instance lets X
 // through.
 function pickInitialInstance() {
+  // A failure mark expires by the clock, but the ranking only drops it when
+  // rebuilt; without this a 5-minute mark lasted until the next status poll.
+  recomputeRanking();
+
   // A user-set preference wins over the random spread, but only while it's
   // actually healthy -- rankedClean excludes anything locally broken or
   // reported unhealthy, so this can never strand a tab on a known-bad
@@ -952,6 +981,7 @@ async function init() {
       HEALTH_KEY,
       PREFERRED_KEY,
       PAUSED_KEY,
+      BLOCKED_KEY,
     ]);
     const cachedStatus = stored && stored[STATUS_KEY];
     const cachedHealth = (stored && stored[HEALTH_KEY]) || {};
@@ -965,6 +995,17 @@ async function init() {
       PERMITTED_ORIGINS.has(stored[PREFERRED_KEY])
     ) {
       preferredInstance = stored[PREFERRED_KEY];
+    }
+
+    if (stored && Array.isArray(stored[BLOCKED_KEY])) {
+      const blocked = stored[BLOCKED_KEY].filter((origin) =>
+        PERMITTED_ORIGINS.has(origin),
+      );
+
+      // A release that drops domains could leave only blocked ones.
+      if (blocked.length < PERMITTED_ORIGINS.size) {
+        blockedInstances = new Set(blocked);
+      }
     }
 
     if (stored && stored[PAUSED_KEY] === true) {
@@ -1022,10 +1063,48 @@ setInterval(refreshStatus, STATUS_REFRESH_MS);
 // place either happens.
 // ============================================================
 
+function sameSiteOrigins(origin) {
+  return SAME_SITE_GROUPS.find((group) => group.includes(origin)) || [origin];
+}
+
+// Returns false when blocking would leave no instance to use.
+function setBlocked(origin, blocked) {
+  const next = new Set(blockedInstances);
+
+  for (const member of sameSiteOrigins(origin)) {
+    if (!blocked) {
+      next.delete(member);
+    } else if (PERMITTED_ORIGINS.has(member)) {
+      next.add(member);
+    }
+  }
+
+  if (next.size >= PERMITTED_ORIGINS.size) {
+    return false;
+  }
+
+  blockedInstances = next;
+
+  if (preferredInstance && blockedInstances.has(preferredInstance)) {
+    preferredInstance = null;
+    browser.storage.local.remove(PREFERRED_KEY).catch(() => {});
+  }
+
+  recomputeRanking();
+  browser.storage.local
+    .set({ [BLOCKED_KEY]: Array.from(blockedInstances) })
+    .catch(() => {});
+
+  return true;
+}
+
 browser.runtime.onMessage.addListener(async (message) => {
   if (!message || typeof message.type !== "string") {
     return undefined;
   }
+
+  // A change made before the saved block list is read would overwrite it.
+  await settingsReady;
 
   if (message.type === "getPopupState") {
     const [tab] = await browser.tabs.query({
@@ -1034,7 +1113,12 @@ browser.runtime.onMessage.addListener(async (message) => {
     });
     const currentOrigin = tab && tab.url ? originOf(tab.url) : null;
 
-    return { currentOrigin, preferredInstance, redirectsPaused };
+    return {
+      currentOrigin,
+      preferredInstance,
+      redirectsPaused,
+      blockedInstances: Array.from(blockedInstances),
+    };
   }
 
   if (
@@ -1042,12 +1126,24 @@ browser.runtime.onMessage.addListener(async (message) => {
     typeof message.origin === "string" &&
     PERMITTED_ORIGINS.has(message.origin)
   ) {
+    if (blockedInstances.has(message.origin)) {
+      setBlocked(message.origin, false);
+    }
+
     preferredInstance = message.origin;
     browser.storage.local
       .set({ [PREFERRED_KEY]: preferredInstance })
       .catch(() => {});
 
     return { preferredInstance };
+  }
+
+  if (
+    message.type === "setBlocked" &&
+    typeof message.blocked === "boolean" &&
+    PERMITTED_ORIGINS.has(message.origin)
+  ) {
+    return { changed: setBlocked(message.origin, message.blocked) };
   }
 
   if (message.type === "setPaused" && typeof message.paused === "boolean") {
@@ -1089,10 +1185,11 @@ browser.runtime.onMessage.addListener(async (message) => {
 
 // Bot checks redirect to their own page with the real path in a query
 // parameter: wisteria under /.well-known/, Gandalf under /.gandalf/, Anubis
-// under /.within.website/. Nitter's own dot paths are only debug pages
-// (/.health, /.sessions).
+// under /.within.website/, "Quick check" under /__shield/. Nitter's own dot
+// paths are only debug pages (/.health, /.sessions). "__shield" could be a
+// username, so only the check's own subpath counts.
 function isBotCheckPath(pathname) {
-  return pathname.startsWith("/.");
+  return pathname.startsWith("/.") || pathname.startsWith("/__shield/q/");
 }
 
 function isXOnlySurface(pathname) {
@@ -1477,6 +1574,25 @@ browser.webRequest.onResponseStarted.addListener(
   { urls: NITTER_URL_PATTERNS, types: ["main_frame"] },
 );
 
+// Nitter's own /t.co/ and /cards/ links redirect to outside sites. Those send
+// no events here, so a slow one looked like a hanging instance and the watchdog
+// took the tab back to Nitter. After an X link that is still the better outcome.
+browser.webRequest.onBeforeRedirect.addListener(
+  (details) => {
+    const record = activeRedirects.get(details.tabId);
+
+    if (
+      sameAttempt(record, originOf(details.url), details.requestId) &&
+      record.openedDirectly &&
+      !originOf(details.redirectUrl)
+    ) {
+      clearWatchdog(details.tabId);
+      activeRedirects.delete(details.tabId);
+    }
+  },
+  { urls: NITTER_URL_PATTERNS, types: ["main_frame"] },
+);
+
 // A packaged extension page, not a data: URL -- Firefox's tabs.update()
 // rejects data: URLs outright (confirmed against current MDN docs), which
 // silently defeated this entire terminal-failure path: the update() call
@@ -1525,6 +1641,20 @@ async function switchInstance(
   }
 
   record.switching = true;
+
+  // The ranking doesn't know the saved block list until init() has read it, and
+  // a tab restored at startup can fail before then.
+  if (!settingsLoaded) {
+    await settingsReady;
+
+    if (
+      activeRedirects.get(tabId) !== record ||
+      record.attemptId !== attemptId
+    ) {
+      record.switching = false;
+      return;
+    }
+  }
 
   let livePath;
 
@@ -1592,8 +1722,10 @@ async function switchInstance(
 
   clearWatchdog(tabId);
 
-  if (!record.tried.includes(origin)) {
-    record.tried.push(origin);
+  for (const member of sameSiteOrigins(origin)) {
+    if (!record.tried.includes(member)) {
+      record.tried.push(member);
+    }
   }
 
   // Bounded by elapsed wall-clock time, not just by instance count: a large
@@ -1633,6 +1765,7 @@ async function switchInstance(
   console.log(`[Twitter → Nitter] ${origin} ${reason}; trying ${next}.`);
 
   record.tried.push(next);
+  record.openedDirectly = false;
   shownInstances.set(tabId, { path: livePath, tried: record.tried });
   record.switching = false;
   armWatchdog(tabId, next);
@@ -1641,12 +1774,12 @@ async function switchInstance(
 }
 
 // Instances already used for the page a tab is on, by tab: { path, tried }, so
-// "Open this page on another site" walks through the list instead of bouncing
+// "Open this page on another Nitter site" walks through the list instead of bouncing
 // between the top two or returning to one that automatic fallback gave up on.
 // tried is the same array as the attempt's own, so later hops count as well.
 const shownInstances = new Map();
 
-// The popup's "Open this page on another site" button. The instance left behind isn't
+// The popup's "Open this page on another Nitter site" button. The instance left behind isn't
 // demoted: the page may have loaded fine and only lacked something the user
 // wanted. Returns false when there is nowhere to go, or when the tab is on a
 // bot check's own page and the page the user asked for isn't known.
@@ -1673,17 +1806,19 @@ function tryAnotherInstance(tab) {
   const previous = shownInstances.get(tab.id);
   let tried = previous && previous.path === path ? previous.tried : [];
 
-  if (!tried.includes(origin)) {
-    tried.push(origin);
+  for (const member of sameSiteOrigins(origin)) {
+    if (!tried.includes(member)) {
+      tried.push(member);
+    }
   }
 
   let next = rankedTopTier.find((candidate) => !tried.includes(candidate));
 
   if (!next) {
     // Every good instance has been shown; start the round again.
-    tried = [origin];
+    tried = [...sameSiteOrigins(origin)];
     next =
-      rankedTopTier.find((candidate) => candidate !== origin) ||
+      rankedTopTier.find((candidate) => !tried.includes(candidate)) ||
       pickInstance(tried);
   }
 
@@ -1784,6 +1919,7 @@ browser.webRequest.onBeforeRequest.addListener(
           ? parked.path
           : carriedPath(url),
       tried: resumes ? parked.tried : [origin],
+      openedDirectly: resumes ? parked.openedDirectly : true,
       timer: null,
       switching: false,
       requestId: details.requestId,
@@ -1836,6 +1972,20 @@ function isHTMLResponse(headers) {
   }
 
   return header.value.toLowerCase().startsWith("text/html");
+}
+
+function isPlainTextResponse(headers) {
+  return (
+    Array.isArray(headers) &&
+    headers.some(
+      (h) =>
+        h &&
+        typeof h.name === "string" &&
+        h.name.toLowerCase() === "content-type" &&
+        typeof h.value === "string" &&
+        h.value.toLowerCase().startsWith("text/plain"),
+    )
+  );
 }
 
 // Returns check-page.js's raw verdict: false, "challenge", "puzzle", "fail",
@@ -1904,10 +2054,17 @@ async function waitForPage(tabId, origin, pageUrl) {
 async function actOnVerdict(details, origin, failure, graceOver) {
   const { tabId, requestId } = details;
 
-  // The user chose to keep this instance, so a puzzle there is theirs to
-  // solve, like any other bot check.
-  if (failure === "puzzle" && origin === preferredInstance) {
-    failure = "challenge";
+  // The user chose this instance, by keeping it or by opening it without an X
+  // link, so a puzzle there is theirs to solve, like any other bot check.
+  if (failure === "puzzle") {
+    const record = activeRedirects.get(tabId);
+
+    if (
+      origin === preferredInstance ||
+      (sameAttempt(record, origin, requestId) && record.openedDirectly)
+    ) {
+      failure = "challenge";
+    }
   }
 
   // An anti-bot interstitial, not a page the instance served us. Never
@@ -1930,6 +2087,7 @@ async function actOnVerdict(details, origin, failure, graceOver) {
         origin,
         path: record.path,
         tried: record.tried,
+        openedDirectly: record.openedDirectly,
         startedAt: record.startedAt,
         parkedAt: Date.now(),
       });
@@ -2081,7 +2239,14 @@ browser.webRequest.onCompleted.addListener(
       return;
     }
 
-    if (isCurrent && isHTMLResponse(details.responseHeaders)) {
+    // No X link leads to a text file, so plain text in place of the page is a
+    // refusal ("You seem like a bot"). Opened directly it can be a real file.
+    const isPage =
+      isHTMLResponse(details.responseHeaders) ||
+      (isPlainTextResponse(details.responseHeaders) &&
+        !(record && record.openedDirectly));
+
+    if (isCurrent && isPage) {
       const onOrigin = await waitForPage(details.tabId, origin, details.url);
       const failure = await pageShowsFailure(details.tabId);
 
