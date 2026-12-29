@@ -17,7 +17,8 @@ A tiny Firefox extension (desktop and Android) that opens `x.com` and `twitter.c
 The X request is **intercepted before it leaves your browser**. X never receives the navigation or gets to load first.
 
 <p align="center">
-  <img src="assets/popup.png" width="640" alt="The toolbar popup in light and dark mode. It has a switch named Redirect X links to Nitter and the buttons Open X links on nitter.r4fo.com, Open this page on another Nitter site, and Never redirect to nitter.r4fo.com. The dark one also lists two blocked sites, each with an Allow button.">
+  <img src="assets/popup.png" width="592" alt="The toolbar popup in light and dark mode. It has a switch named Redirect X links to Nitter and the buttons Open X links on nitter.r4fo.com, Open this page on another Nitter site, and Never redirect to nitter.r4fo.com. The dark one also lists two blocked sites, each with an Allow button."><br>
+  <em>The toolbar popup in light and dark mode. The dark one also shows a list of blocked sites.</em>
 </p>
 
 ## Install
