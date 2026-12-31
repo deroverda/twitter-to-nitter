@@ -117,7 +117,7 @@ The X permission is necessary because blocking a request requires host permissio
 
 ### Media privacy
 
-Many Nitter instances do not proxy media. On those instances, images and video load directly from Twitter's CDN (`pbs.twimg.com`, `video.twimg.com`), so Twitter-owned infrastructure can see your IP address and which profile/media was requested. Several instances run the shitter fork, which loads media directly unless the operator turns proxying on; some instances let you turn it on in their own preferences, but that setting does not follow you when the extension switches instance. Of the instances checked in November 2026, `nitter.catsarch.com` and `nitter.privacyredirect.com` proxied images. Use the toolbar button to prefer a proxying instance, or run your own if this matters.
+Many Nitter instances do not proxy media. On those instances, images and video load directly from Twitter's CDN (`pbs.twimg.com`, `video.twimg.com`), so Twitter-owned infrastructure can see your IP address and which profile/media was requested. Several instances run the shitter fork, which loads media directly unless the operator turns proxying on; some instances let you turn it on in their own preferences, but that setting does not follow you when the extension switches instance. When checked in December 2026, `nitter.catsarch.com` proxied images and video, while `nitter.netbub.com`, `nitter.r4fo.com` and `xcopy.uk` loaded both directly from Twitter. The other permitted instances were down or behind a bot check and could not be checked. Use the toolbar button to prefer a proxying instance, or run your own if this matters.
 
 ## Known limitations
 
